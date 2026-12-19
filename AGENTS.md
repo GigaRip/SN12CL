@@ -30,7 +30,7 @@ original's semantics exactly, including quirks that mimic the HP firmware.
 │   ├── main.rs          ← egui GUI binary
 │   └── ui/              ← GUI modules (face, LCD, legends, back label)
 ├── assets/
-│   ├── fonts/           ← bundled Liberation Sans/Serif (OFL) for the legends
+│   ├── fonts/           ← bundled Liberation Sans/Serif and Gelasio (OFL) for the legends
 │   └── icons/hicolor/   ← app icons (from upstream's AppIcon set)
 ├── packaging/
 │   ├── linux/           ← .desktop, AppStream metainfo, tarball install.sh

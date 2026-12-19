@@ -36,7 +36,7 @@ install -Dm644 packaging/linux/$ID.desktop "$STAGE/$NAME/share/applications/$ID.
 install -Dm644 packaging/linux/$ID.metainfo.xml "$STAGE/$NAME/share/metainfo/$ID.metainfo.xml"
 cp -r assets/icons "$STAGE/$NAME/share/icons"
 install -Dm755 packaging/linux/install.sh "$STAGE/$NAME/install.sh"
-cp LICENSE-MIT LICENSE-APACHE assets/fonts/LICENSE-OFL.txt "$STAGE/$NAME/"
+cp LICENSE-MIT LICENSE-APACHE assets/fonts/LICENSE-OFL*.txt "$STAGE/$NAME/"
 tar -C "$STAGE" -czf "$DIST/$NAME.tar.gz" "$NAME"
 
 echo "== .deb"

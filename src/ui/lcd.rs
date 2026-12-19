@@ -22,8 +22,12 @@ const GLASS_TOP: Color32 = Color32::from_rgb(128, 138, 122);
 const GLASS_BOTTOM: Color32 = Color32::from_rgb(140, 150, 135);
 
 /// The soft shadow the lit segments cast on the glass.
+/// Premultiplied in sRGB, as the Mac blends it; egui's `from_rgba_unmultiplied`
+/// premultiplies in linear light, which lightens a translucent colour.
 fn shadow() -> Color32 {
-    Color32::from_rgba_unmultiplied(92, 102, 87, 204)
+    let a = 204u16;
+    let p = |c: u16| (c * a / 255) as u8;
+    Color32::from_rgba_premultiplied(p(92), p(102), p(87), a as u8)
 }
 
 /// The drawing's metrics, in millimetres.

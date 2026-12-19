@@ -18,7 +18,7 @@
 //!
 //! The Mac app sets the legends in Helvetica, Helvetica Neue, Times and Georgia.
 //! Liberation Sans and Serif, bundled with the app, are metric clones of Helvetica
-//! and Times and stand in for all four.
+//! and Times; Gelasio is one of Georgia. All are under the SIL Open Font License.
 
 use std::sync::Arc;
 
@@ -34,8 +34,11 @@ pub enum Face {
     SansBold,
     /// Helvetica-BoldOblique.
     SansBoldItalic,
-    /// Times New Roman Bold Italic and Georgia Bold Italic.
+    /// Times New Roman Bold Italic.
     SerifBoldItalic,
+    /// Georgia Bold Italic: the heavy, low-contrast letters of the key faces and
+    /// of a power's base (Gelasio).
+    GeorgiaBoldItalic,
     /// Times New Roman Bold (the sigma).
     SerifBold,
 }
@@ -48,6 +51,7 @@ impl Face {
             Face::SansBoldItalic => "sans-bold-italic",
             Face::SerifBoldItalic => "serif-bold-italic",
             Face::SerifBold => "serif-bold",
+            Face::GeorgiaBoldItalic => "georgia-bold-italic",
         }
     }
 }
@@ -73,6 +77,10 @@ pub fn install(ctx: &egui::Context) {
             include_bytes!("../../assets/fonts/LiberationSerif-BoldItalic.ttf"),
         ),
         (Face::SerifBold, include_bytes!("../../assets/fonts/LiberationSerif-Bold.ttf")),
+        (
+            Face::GeorgiaBoldItalic,
+            include_bytes!("../../assets/fonts/Gelasio-BoldItalic.ttf"),
+        ),
     ];
     let mut defs = egui::FontDefinitions::default();
     let fallbacks = defs
@@ -111,9 +119,6 @@ impl Weight {
     }
 }
 
-/// Georgia's letters are larger on the body than Times', whose clone stands in for
-/// both, so a Georgia size is scaled up by this much.
-const GEORGIA: f32 = 1.07;
 
 /// A run of text in one font, raised (or, negative, lowered) off the baseline.
 struct Run {
@@ -140,7 +145,7 @@ fn runs(markup: &str, size: f32, weight: Weight, tracking: f32) -> Vec<Run> {
                 // Serif italics have a smaller x-height, so they are set larger to match.
                 // The base of a power is a sturdier letter, as the original draws it.
                 if markup.ends_with("<x>") {
-                    font(Face::SerifBoldItalic, size * 1.14 * GEORGIA)
+                    font(Face::GeorgiaBoldItalic, size * 1.14)
                 } else {
                     font(Face::SerifBoldItalic, size * 1.3)
                 }
@@ -152,7 +157,7 @@ fn runs(markup: &str, size: f32, weight: Weight, tracking: f32) -> Vec<Run> {
                 // The exchange key's letters are heavy and sturdy. The y that carries a power
                 // is set a size up, as the original draws it.
                 let power_base = run == "y" && markup.ends_with("<x>");
-                font(Face::SerifBoldItalic, size * if power_base { 1.30 } else { 1.12 } * GEORGIA)
+                font(Face::GeorgiaBoldItalic, size * if power_base { 1.30 } else { 1.12 })
             }
             // Large enough that the lowercase letter stands as tall as a capital of the legend.
             '‹' => font(Face::SerifBoldItalic, size * 1.64),
@@ -160,11 +165,11 @@ fn runs(markup: &str, size: f32, weight: Weight, tracking: f32) -> Vec<Run> {
                 // A key face's superscript: the same heavy letter as a variable.
                 if markup.contains('{') {
                     raise = size * 0.36;
-                    font(Face::SerifBoldItalic, size * 1.14 * GEORGIA)
+                    font(Face::GeorgiaBoldItalic, size * 1.14)
                 } else {
                     let b = if markup.contains('«') { size } else { size * 15.5 / 17.5 };
                     raise = b * 0.30;
-                    font(Face::SerifBoldItalic, b * 1.12 * GEORGIA)
+                    font(Face::GeorgiaBoldItalic, b * 1.12)
                 }
             }
             '[' => {

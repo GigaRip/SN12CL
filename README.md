@@ -6,8 +6,8 @@ app's Swift code. It replays the same recordings of HP's own firmware and matche
 them display for display. The face is drawn with egui and runs on Wayland and X11.
 
 Licensed MIT OR Apache-2.0, like the original (`LICENSE-MIT`, `LICENSE-APACHE`).
-The bundled Liberation fonts are under the SIL Open Font License
-(`assets/fonts/LICENSE-OFL.txt`).
+The bundled fonts are under the SIL Open Font License: Liberation Sans and Serif
+(`assets/fonts/LICENSE-OFL.txt`) and Gelasio (`assets/fonts/LICENSE-OFL-Gelasio.txt`).
 
 ## Downloads
 

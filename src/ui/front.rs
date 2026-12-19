@@ -103,8 +103,12 @@ fn black(opacity: f32) -> Color32 {
     Color32::from_black_alpha((opacity * 255.0 + 0.5) as u8)
 }
 
+/// White at an opacity, blended as SwiftUI blends it: in sRGB. (egui's
+/// `Color32::from_white_alpha` takes the alpha as linear light, which makes a faint
+/// white several times brighter than the Mac draws it.)
 fn white(opacity: f32) -> Color32 {
-    Color32::from_white_alpha((opacity * 255.0 + 0.5) as u8)
+    let a = (opacity * 255.0 + 0.5) as u8;
+    Color32::from_rgba_premultiplied(a, a, a, a)
 }
 
 // MARK: - Layout
@@ -266,26 +270,37 @@ fn draw_bezel(pen: &Pen, layout: &Layout) {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (seed >> 33) as f32 / (1u64 << 31) as f32
     };
-    let w = r.width();
+    // Swift's streaks: one every half point, half a point tall. Each is drawn
+    // into the physical pixel row it falls in, weighted by how much of the row it
+    // covers, which is how the Mac's renderer resolves them: on a Retina screen a
+    // streak is one pixel, on a 1x screen two streaks share a pixel and average.
+    // They are a plain mesh: the painter's anti-aliased rectangles would feather
+    // each streak across two or three rows, and the overlaps build into bands.
+    let pixel = 1.0 / painter.ctx().pixels_per_point();
     let step = pen.s(0.5);
+    let coverage = (step / pixel).min(1.0);
+    let w = r.width();
+    let mut mesh = Mesh::default();
     let mut y = 0.0;
     while y < r.height() {
         let start = if random() < 0.7 { 0.0 } else { random() * w };
         let length = if random() < 0.7 { w } else { random() * w };
-        let shade = if random() < 0.5 { 255 } else { 0 };
-        let alpha = ((0.03 + random() * 0.07) * 255.0) as u8;
-        let streak = Rect::from_min_max(
-            Pos2::new(r.min.x + start, r.min.y + y),
-            Pos2::new((r.min.x + start + length).min(r.max.x), r.min.y + y + step),
-        );
-        let colour = if shade == 255 {
-            Color32::from_white_alpha(alpha)
+        let light = random() < 0.5;
+        let alpha = ((0.03 + random() * 0.07) * coverage * 255.0).round() as u8;
+        let colour = if light {
+            Color32::from_rgba_premultiplied(alpha, alpha, alpha, alpha)
         } else {
             Color32::from_black_alpha(alpha)
         };
-        painter.rect_filled(streak, 0.0, colour);
+        // The pixel row this streak falls in.
+        let row = ((r.min.y + y) / pixel).floor() * pixel;
+        let x0 = r.min.x + start;
+        let x1 = (x0 + length).min(r.max.x);
+        let rect = Rect::from_min_max(Pos2::new(x0, row.max(r.min.y)), Pos2::new(x1, (row + pixel).min(r.max.y)));
+        mesh.add_colored_rect(rect, colour);
         y += step;
     }
+    painter.add(Shape::mesh(mesh));
 
     // The crease: a shadow over the folded part, a dark line and a lit edge.
     let fold = pen.s(BEND_H - 1.0);
