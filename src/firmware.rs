@@ -136,11 +136,11 @@ impl Number {
     }
 
     /// Powers of ten that fit in 64 bits.
-    pub fn powers_of_ten() -> [u64; 19] {
-        let mut powers = [0u64; 19];
+    pub fn powers_of_ten() -> [u64; 20] {
+        let mut powers = [0u64; 20];
         powers[0] = 1;
         let mut i = 1;
-        while i < 19 {
+        while i < 20 {
             powers[i] = powers[i - 1] * 10;
             i += 1;
         }
@@ -149,7 +149,7 @@ impl Number {
 
     /// `value` with its last `count` digits dropped.
     pub fn dropping_digits(value: u64, count: i32) -> u64 {
-        if count < 19 {
+        if count < 20 {
             value / Number::powers_of_ten()[count as usize]
         } else {
             0
@@ -2278,4 +2278,88 @@ pub fn real_permutations(y: DecimalFloat, x: DecimalFloat) -> RealResult {
 /// Cy,x: the combinations of y things taken x at a time.
 pub fn real_combinations(y: DecimalFloat, x: DecimalFloat) -> RealResult {
     real(x, |x| arrangements(x, Number::from_decimal(&y), true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn square_root_of_four_is_two() {
+        assert_eq!(square_root(Number::FOUR).unwrap(), Number::TWO);
+    }
+
+    #[test]
+    fn square_root_of_two() {
+        // sqrt(2) = 1.4142135623730..., dropped to thirteen digits.
+        let root = square_root(Number::TWO).unwrap();
+        assert_eq!(root.mantissa, 1_414_213_562_373);
+        assert_eq!(root.exponent, 0);
+        assert!(!root.negative);
+    }
+
+    #[test]
+    fn natural_log_of_one_is_zero() {
+        assert_eq!(natural_log(Number::ONE).unwrap(), Number::ZERO);
+    }
+
+    #[test]
+    fn natural_log_of_ten() {
+        // ln 10 = 2.3025850929940...
+        let log = natural_log(Number::new(false, TEN_TO_12, 1)).unwrap();
+        assert_eq!(log.mantissa, 2_302_585_092_994);
+        assert_eq!(log.exponent, 0);
+    }
+
+    #[test]
+    fn exponential_of_zero_is_one() {
+        assert_eq!(exponential(Number::ZERO).unwrap(), Number::ONE);
+    }
+
+    #[test]
+    fn exponential_of_one() {
+        // e = 2.7182818284590... The firmware's pseudo-division and pseudo-multiplication
+        // drop digits rather than round, so the thirteenth digit lands one low, at ...458.
+        let e = exponential(Number::ONE).unwrap();
+        assert_eq!(e.mantissa, 2_718_281_828_458);
+        assert_eq!(e.exponent, 0);
+    }
+
+    #[test]
+    fn factorial_of_zero_is_one() {
+        assert_eq!(factorial_of_integer(0), Number::ONE);
+    }
+
+    #[test]
+    fn factorial_of_five_is_120() {
+        let f = factorial_of_integer(5);
+        assert_eq!(f.mantissa, 1_200_000_000_000);
+        assert_eq!(f.exponent, 2);
+    }
+
+    #[test]
+    fn factorial_of_ten_is_3628800() {
+        let f = factorial_of_integer(10);
+        assert_eq!(f.mantissa, 3_628_800_000_000);
+        assert_eq!(f.exponent, 6);
+    }
+
+    #[test]
+    fn sine_and_cosine_of_a_quarter_turn() {
+        // 90 degrees = 9.0 × 10^1.
+        let ninety = Number::new(false, 9 * TEN_TO_12, 1);
+        let (cosine, sine) = cosine_and_sine(ninety, true).unwrap();
+        // sin 90° = 1, cos 90° = 0 (to thirteen digits).
+        assert_eq!(sine.magnitude().mantissa, TEN_TO_12);
+        assert_eq!(sine.exponent, 0);
+        assert!(cosine.mantissa < 1000 || cosine.is_zero());
+    }
+
+    #[test]
+    fn divide_round_trip() {
+        let q = Number::divide(Number::new(false, 7 * TEN_TO_12, 0), Number::TWO).unwrap();
+        // 7 / 2 = 3.5
+        assert_eq!(q.mantissa, 3_500_000_000_000);
+        assert_eq!(q.exponent, 0);
+    }
 }
