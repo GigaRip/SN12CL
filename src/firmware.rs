@@ -1963,3 +1963,71 @@ pub fn real_to_radians(x: DecimalFloat) -> RealResult {
 pub fn real_to_degrees(x: DecimalFloat) -> RealResult {
     real(x, |x| Ok(Number::divide(Number::multiply(x, Number::NINETY), half_pi_number())?))
 }
+
+/// The digit position where the fraction of the minutes starts, or nil when the
+/// number is too large to have minutes and seconds among its ten digits.
+fn minutes_position(exponent: i32) -> Option<i32> {
+    if exponent >= 9 {
+        return None;
+    }
+    if exponent <= -3 {
+        return Some(12);
+    }
+    Some(9 - exponent)
+}
+
+/// Decimal hours to hours, minutes and seconds as H.MMSS. Each of the two
+/// fractions is multiplied by 0.6 in place, by taking off four tenths of it, and
+/// the number is rounded to ten digits after each.
+pub fn to_hours_minutes_seconds(x: Number) -> Number {
+    let position = match minutes_position(x.exponent) {
+        Some(p) if x.mantissa != 0 => p,
+        _ => return x,
+    };
+    let mut c = x.mantissa;
+    for place in [(position + 2).min(13), position] {
+        let modulus = Number::powers_of_ten()[(place + 1) as usize];
+        let fraction = c % modulus;
+        c = c - fraction + (fraction - 4 * (fraction / 10)) % modulus;
+        c = (c + c % 1000) % TEN_TO_14;
+        c -= c % 1000;
+    }
+    Number::normalized(x.negative, c, x.exponent)
+}
+
+/// H.MMSS to decimal hours. Each of the two fractions is divided by 0.6 in place,
+/// as the sum of the series 1 + 0.6 + 0.06 + ... times it.
+pub fn to_decimal_hours(x: Number) -> Number {
+    let position = match minutes_position(x.exponent) {
+        Some(p) if x.mantissa != 0 => p,
+        _ => return x,
+    };
+    let mut c = x.mantissa;
+    let mut a: u64 = 0;
+    for place in [position, (position + 2).min(13)] {
+        let modulus = Number::powers_of_ten()[(place + 1) as usize];
+        let mut g = (c % modulus / 10 + a) % modulus;
+        c -= c % modulus;
+        let mut term = (g - 4 * (g / 10)) % modulus;
+        loop {
+            g = (g + term) % modulus;
+            term /= 10;
+            if term == 0 {
+                break;
+            }
+        }
+        a = g;
+    }
+    a = (a * 10 + c) % TEN_TO_14;
+    Number::normalized(x.negative, a, x.exponent)
+}
+
+/// Decimal hours to H.MMSS.
+pub fn real_to_hms(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(to_hours_minutes_seconds(x)))
+}
+
+/// H.MMSS to decimal hours.
+pub fn real_to_hours(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(to_decimal_hours(x)))
+}
