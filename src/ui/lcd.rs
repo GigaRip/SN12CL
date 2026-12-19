@@ -189,20 +189,8 @@ pub fn draw(ui: &egui::Ui, rect: Rect, lcd: &Lcd) {
     let scale = rect.width() / metric::VIEW_WIDTH;
     let to_view = |x: f32, y: f32| egui::pos2(rect.min.x + x * scale, rect.min.y + y * scale);
 
-    // The glass, a soft vertical gradient.
-    let bands = 24;
-    for band in 0..bands {
-        let t0 = band as f32 / bands as f32;
-        let t1 = (band + 1) as f32 / bands as f32;
-        let top = rect.min.y + rect.height() * t0;
-        let bottom = rect.min.y + rect.height() * t1;
-        let colour = mix(GLASS_TOP, GLASS_BOTTOM, t0);
-        ui.painter().rect_filled(
-            Rect::from_two_pos(egui::pos2(rect.min.x, top), egui::pos2(rect.max.x, bottom)),
-            0.0,
-            colour,
-        );
-    }
+    // The glass, a soft vertical gradient, filled in one piece so no seams show.
+    super::front::rounded_gradient(ui.painter(), rect, 0.0, &[(0.0, GLASS_TOP), (1.0, GLASS_BOTTOM)], true);
 
     let shapes = segment_shapes();
     let offset = metric::SHADOW_OFFSET * scale;
@@ -264,7 +252,7 @@ pub fn draw(ui: &egui::Ui, rect: Rect, lcd: &Lcd) {
     }
 
     // The annunciators, in a small face under the digits.
-    let font = egui::FontId::proportional(metric::ANNUNCIATOR_SIZE * scale);
+    let font = super::legend::font(super::legend::Face::SansBold, metric::ANNUNCIATOR_SIZE * scale);
     let annunciators = [
         ("USER", lcd.user, 2.2),
         ("f", lcd.f, 11.05),
@@ -321,12 +309,6 @@ fn add_polygon(
     if shape.len() >= 3 {
         ui.painter().add(egui::Shape::convex_polygon(shape, colour, egui::Stroke::NONE));
     }
-}
-
-/// Linear blend between two colours.
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let lerp = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
-    Color32::from_rgb(lerp(a.r(), b.r()), lerp(a.g(), b.g()), lerp(a.b(), b.b()))
 }
 
 #[cfg(test)]

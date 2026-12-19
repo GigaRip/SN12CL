@@ -15,6 +15,7 @@ pub mod back;
 pub mod front;
 pub mod lcd;
 pub mod layout;
+pub mod legend;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

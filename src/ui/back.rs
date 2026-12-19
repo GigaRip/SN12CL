@@ -113,7 +113,7 @@ pub fn draw(ui: &egui::Ui, rect: Rect) {
     let painter = ui.painter();
 
     // The case.
-    vertical_gradient(painter, rect, 6, CASE_TOP, CASE_BOTTOM);
+    super::front::rounded_gradient(painter, rect, 0.0, &[(0.0, CASE_TOP), (1.0, CASE_BOTTOM)], true);
     painter.rect_stroke(rect, 12.0, egui::Stroke::new(1.0_f32, Color32::from_rgb(69, 69, 69)));
 
     // The printed label: a matte black sticker.
@@ -246,24 +246,3 @@ fn draw_examples(ui: &egui::Ui, painter: &egui::Painter, sticker: Rect) {
     let _ = ui;
 }
 
-/// Fills `rect` with a vertical gradient, in `bands` steps.
-fn vertical_gradient(painter: &egui::Painter, rect: Rect, bands: usize, top: Color32, bottom: Color32) {
-    for band in 0..bands {
-        let t0 = band as f32 / bands as f32;
-        let t1 = (band + 1) as f32 / bands as f32;
-        let colour = mix(top, bottom, t0);
-        painter.rect_filled(
-            Rect::from_min_max(
-                egui::pos2(rect.min.x, rect.min.y + rect.height() * t0),
-                egui::pos2(rect.max.x, rect.min.y + rect.height() * t1),
-            ),
-            0.0,
-            colour,
-        );
-    }
-}
-
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let lerp = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
-    Color32::from_rgb(lerp(a.r(), b.r()), lerp(a.g(), b.g()), lerp(a.b(), b.b()))
-}

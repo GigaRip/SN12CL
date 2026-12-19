@@ -11,7 +11,7 @@
 //! KeyLayout.swift.)
 //!
 //! The legend strings keep the original's markup so the two can be diffed side by
-//! side; `simplify` turns that markup into plain text egui can draw.
+//! side; `legend` sets that markup in its fonts and draws its special symbols.
 
 use sn12c::calculator::Key;
 
@@ -119,60 +119,6 @@ pub const GROUPS: &[KeyGroup] = &[
     },
 ];
 
-/// Turns a legend's markup into plain text egui can draw.
-///
-/// The original sets variables in italic serif and powers raised or lowered; egui has
-/// one face, so the markup's braces and angle brackets are dropped, a raised power is
-/// written with a superscript character, and the special symbols are written the way
-/// the key is named in the handbook.
-pub fn simplify(markup: &str) -> String {
-    let mut out = String::new();
-    let mut chars = markup.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            // Markup delimiters carry no lettering of their own.
-            '{' | '}' | '«' | '»' | '‹' | '›' | '[' | ']' | '|' | '~' => {}
-            // A raised power, `<x>`, becomes a superscript character.
-            '<' => {
-                let mut power = String::new();
-                for ch in chars.by_ref() {
-                    if ch == '>' {
-                        break;
-                    }
-                    power.push(ch);
-                }
-                out.push_str(&superscript(&power));
-            }
-            '>' => {}
-            // Thin and hair spaces become ordinary spaces.
-            '\u{2009}' | '\u{200A}' => out.push(' '),
-            // The exchange sign is drawn in the original; the handbook calls it x<>y.
-            '≷' => out.push_str("<>"),
-            // A radical over a group keeps its bar but drops the braces.
-            '√' => {
-                out.push('√');
-                if chars.peek() == Some(&'{') {
-                    chars.next();
-                }
-            }
-            _ => out.push(c),
-        }
-    }
-    // Collapse the spaces the markup's thin spaces left around a lone variable.
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The superscript form of a power's body, for the powers the 12C's legends use.
-fn superscript(body: &str) -> &'static str {
-    match body {
-        "x" => "ˣ",
-        "y" => "ʸ",
-        "2" => "²",
-        "-1" => "⁻¹",
-        _ => "^",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,17 +126,5 @@ mod tests {
     #[test]
     fn there_are_thirty_nine_keys() {
         assert_eq!(KEYS.len(), 39);
-    }
-
-    #[test]
-    fn markup_becomes_plain_text() {
-        assert_eq!(simplify("«y»<x>"), "yˣ");
-        assert_eq!(simplify("{e}<x>"), "eˣ");
-        assert_eq!(simplify("1/«x»"), "1/x");
-        assert_eq!(simplify("√{x}"), "√x");
-        assert_eq!(simplify("«x»≷«y»"), "x<>y");
-        assert_eq!(simplify("Δ%"), "Δ%");
-        assert_eq!(simplify("R↓"), "R↓");
-        assert_eq!(simplify("~n!~"), "n!");
     }
 }

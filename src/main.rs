@@ -32,59 +32,10 @@ fn main() -> eframe::Result {
         "SN-12C",
         options,
         Box::new(|cc| {
-            install_fallback_fonts(&cc.egui_ctx);
+            ui::legend::install(&cc.egui_ctx);
             Ok(Box::new(App::default()))
         }),
     )
-}
-
-/// Adds a system font as a fallback for the glyphs egui's bundled Ubuntu-Light
-/// lacks: the superscripts ˣ and ʸ, the R↓ arrow, and the combining macron and
-/// circumflex over the x in the statistics legends. egui walks a family's fonts
-/// in order, so the bundled face stays primary and a fallback only supplies the
-/// glyphs it is missing. The fonts are found by path and skipped when absent;
-/// with none installed the app still runs, minus those few characters.
-fn install_fallback_fonts(ctx: &Context) {
-    const CANDIDATES: &[(&str, &str)] = &[
-        (
-            "LiberationSans",
-            "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-        ),
-        (
-            "DejaVuSans",
-            "/usr/share/fonts/TTF/DejaVuSans.ttf",
-        ),
-        (
-            "NotoSans",
-            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-        ),
-    ];
-
-    let mut defs = egui::FontDefinitions::default();
-    let mut added = false;
-    for (name, path) in CANDIDATES {
-        if let Ok(bytes) = std::fs::read(path) {
-            defs.font_data
-                .insert((*name).to_owned(), egui::FontData::from_owned(bytes));
-            added = true;
-        }
-    }
-    if !added {
-        return;
-    }
-    for family in [
-        egui::FontFamily::Proportional,
-        egui::FontFamily::Monospace,
-    ] {
-        if let Some(list) = defs.families.get_mut(&family) {
-            for (name, _) in CANDIDATES {
-                if defs.font_data.contains_key(*name) {
-                    list.push((*name).to_owned());
-                }
-            }
-        }
-    }
-    ctx.set_fonts(defs);
 }
 
 struct App {
