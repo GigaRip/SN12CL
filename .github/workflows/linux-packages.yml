@@ -19,11 +19,11 @@ jobs:
     # The oldest supported runner: the binary then runs on any newer glibc.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: packaging/build-linux.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: linux-packages
           path: dist/*
@@ -34,10 +34,10 @@ jobs:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
       options: --privileged
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
         with:
-          bundle: SN-12C-x86_64.flatpak
+          bundle: SN-12C.flatpak
           manifest-path: packaging/flatpak/io.github.guirossibrum.SN12C.yml
           cache-key: flatpak-builder-${{ github.sha }}
 
@@ -46,7 +46,7 @@ jobs:
     needs: [packages, flatpak]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           path: artifacts
           merge-multiple: true

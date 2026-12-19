@@ -9,6 +9,23 @@ Licensed MIT OR Apache-2.0, like the original (`LICENSE-MIT`, `LICENSE-APACHE`).
 The bundled fonts are under the SIL Open Font License: Liberation Sans and Serif
 (`assets/fonts/LICENSE-OFL.txt`) and Gelasio (`assets/fonts/LICENSE-OFL-Gelasio.txt`).
 
+## Fonts and licensing
+
+The macOS app draws its legends in fonts that ship with macOS. Their licences
+don't allow redistributing them, so the Linux version bundles free fonts with the
+same letter widths. The layout is identical; the letterforms differ slightly.
+
+| Font in the original | Used for | In this version | Why |
+| --- | --- | --- | --- |
+| Helvetica, Helvetica Neue Medium | Plain legends: n, PV, SST, AMORT, PSE… | Liberation Sans (Regular, Bold) | Commercial fonts (Linotype/Monotype) licensed to Apple for Macs only. Liberation has no medium weight, so Helvetica Neue Medium is imitated by drawing the Regular twice, a fraction of a pixel apart. |
+| Georgia Bold Italic | y^x, 1/x, x≷y, raised powers | Gelasio Bold Italic | Georgia is Microsoft's; it can be installed free but not redistributed. Gelasio is designed to Georgia's metrics. |
+| Times New Roman Bold, Bold Italic | Σ, italic x and y in the blue legends | Liberation Serif (Bold, Bold Italic) | Microsoft's, not redistributable. Liberation Serif has its metrics. |
+
+All three bundled families are under the SIL Open Font License, which allows
+bundling them in the app. The Mac also thickens text slightly as it draws it, and
+egui draws text lighter, so the serif letters are also drawn twice, slightly
+offset, to match the original's weight.
+
 ## Downloads
 
 Every format installs the same program and adds **SN-12C** to the application

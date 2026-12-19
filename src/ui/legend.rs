@@ -30,8 +30,11 @@ use egui::{Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Shape, Stro
 pub enum Face {
     /// Helvetica, Helvetica Neue.
     Sans,
-    /// Helvetica-Bold; also Helvetica Neue Medium, which Liberation has no cut of.
+    /// Helvetica-Bold.
     SansBold,
+    /// Helvetica Neue Medium, which Liberation has no cut of: the regular face,
+    /// struck twice to land between Regular and Bold.
+    SansMedium,
     /// Helvetica-BoldOblique.
     SansBoldItalic,
     /// Times New Roman Bold Italic.
@@ -48,6 +51,7 @@ impl Face {
         match self {
             Face::Sans => "sans",
             Face::SansBold => "sans-bold",
+            Face::SansMedium => "sans-medium",
             Face::SansBoldItalic => "sans-bold-italic",
             Face::SerifBoldItalic => "serif-bold-italic",
             Face::SerifBold => "serif-bold",
@@ -68,6 +72,7 @@ pub fn install(ctx: &egui::Context) {
     const FACES: &[(Face, &[u8])] = &[
         (Face::Sans, include_bytes!("../../assets/fonts/LiberationSans-Regular.ttf")),
         (Face::SansBold, include_bytes!("../../assets/fonts/LiberationSans-Bold.ttf")),
+        (Face::SansMedium, include_bytes!("../../assets/fonts/LiberationSans-Regular.ttf")),
         (
             Face::SansBoldItalic,
             include_bytes!("../../assets/fonts/LiberationSans-BoldItalic.ttf"),
@@ -114,7 +119,8 @@ impl Weight {
     fn face(self) -> Face {
         match self {
             Weight::Regular => Face::Sans,
-            Weight::Medium | Weight::Bold => Face::SansBold,
+            Weight::Medium => Face::SansMedium,
+            Weight::Bold => Face::SansBold,
         }
     }
 }
@@ -127,6 +133,29 @@ struct Run {
     raise: f32,
     kern: f32,
 }
+
+/// How far, as a fraction of the font size, a serif legend is struck a second
+/// time to the right, standing in for the stem thickening macOS gives text.
+const EMBOLDEN: f32 = 0.025;
+
+/// How far, as a fraction of its size, a run in this font is struck again: the
+/// serif faces a little, the stand-in medium more, so it reads as a medium.
+fn embolden(font: &FontId) -> f32 {
+    let FontFamily::Name(name) = &font.family else { return 0.0 };
+    if name.as_ref() == Face::SansMedium.name() {
+        MEDIUM
+    } else if [Face::GeorgiaBoldItalic, Face::SerifBoldItalic, Face::SerifBold]
+        .iter()
+        .any(|face| face.name() == name.as_ref())
+    {
+        EMBOLDEN
+    } else {
+        0.0
+    }
+}
+
+/// How far the regular sans is struck again to stand in for a medium weight.
+const MEDIUM: f32 = 0.04;
 
 /// Port of `Legend.text`: the styled runs for a piece of markup.
 fn runs(markup: &str, size: f32, weight: Weight, tracking: f32) -> Vec<Run> {
@@ -454,6 +483,8 @@ struct Laid {
     galley: Arc<Galley>,
     baseline: f32,
     raise: f32,
+    /// How far right the run is struck a second time; 0 for none.
+    embolden: f32,
 }
 
 fn lay(painter: &Painter, run: &Run, color: Color32) -> Laid {
@@ -479,6 +510,7 @@ fn lay(painter: &Painter, run: &Run, color: Color32) -> Laid {
         galley,
         baseline,
         raise: run.raise,
+        embolden: run.font.size * embolden(&run.font),
     }
 }
 
@@ -623,6 +655,11 @@ fn draw_runs(painter: &Painter, laid: &[Laid], mut x: f32, baseline: f32, color:
     for l in laid {
         let pos = Pos2::new(x, baseline - l.raise - l.baseline);
         painter.galley(pos, l.galley.clone(), color);
+        // The Mac thickens text as it draws it, and egui renders it light: thin
+        // letters are struck again a fraction of a pixel to the right.
+        if l.embolden > 0.0 {
+            painter.galley(pos + Vec2::new(l.embolden, 0.0), l.galley.clone(), color);
+        }
         x += l.galley.size().x;
     }
     x
