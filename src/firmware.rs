@@ -1718,3 +1718,143 @@ pub fn complex_atanh(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
         Ok((result.1, result.0.negated()))
     })
 }
+
+/// What a real function leaves in X, and for the coordinate conversions in Y.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RealResult {
+    pub value: DecimalFloat,
+    /// The second result of a conversion to polar or rectangular form, which goes to Y.
+    pub second: Option<DecimalFloat>,
+    /// Set when a result went past 9.999999999 × 10^99 and was held there.
+    pub overflow: bool,
+    /// The number of the Error shown, if any. `value` is then X as it was.
+    pub error: Option<i32>,
+}
+
+/// A thirteen-digit result rounded to ten digits and range-checked.
+pub fn real_result(value: Number) -> RealResult {
+    let mut overflow = false;
+    let checked = value.rounded_to_ten().range_checked(&mut overflow);
+    RealResult { value: checked.decimal_float(), second: None, overflow, error: None }
+}
+
+/// Two results, for X and Y. Y is range-checked first, and either overflowing sets the flag.
+pub fn real_result_pair(x: Number, y: Number) -> RealResult {
+    let mut overflow = false;
+    let second = y.rounded_to_ten().range_checked(&mut overflow);
+    let first = x.rounded_to_ten().range_checked(&mut overflow);
+    RealResult {
+        value: first.decimal_float(),
+        second: Some(second.decimal_float()),
+        overflow,
+        error: None,
+    }
+}
+
+/// Runs a function of X. An Error leaves X as it was.
+pub fn real(x: DecimalFloat, body: impl FnOnce(Number) -> Result<Number, Failure>) -> RealResult {
+    match body(Number::from_decimal(&x)) {
+        Ok(value) => real_result(value),
+        Err(failure) => RealResult { value: x, second: None, overflow: false, error: Some(failure.code) },
+    }
+}
+
+/// Runs a function of X with two results.
+pub fn real_pair(x: DecimalFloat, body: impl FnOnce(Number) -> Result<(Number, Number), Failure>) -> RealResult {
+    match body(Number::from_decimal(&x)) {
+        Ok((first, second)) => real_result_pair(first, second),
+        Err(failure) => RealResult { value: x, second: None, overflow: false, error: Some(failure.code) },
+    }
+}
+
+/// ln x. Zero or a negative number is Error 0.
+pub fn real_ln(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(natural_log(x)?))
+}
+
+/// log x, as ln x divided by ln 10 at thirteen digits.
+pub fn real_log(x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        let ln10_number = Number::new(false, LN10, 0);
+        Ok(Number::divide(natural_log(x)?, ln10_number)?)
+    })
+}
+
+/// e^x.
+pub fn real_exp(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(exponential(x)?))
+}
+
+/// 10^x, as e^(x ln 10) with all fourteen digits of the product.
+pub fn real_ten_to_x(x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        let ln10_number = Number::new(false, LN10, 0);
+        Ok(exponential_of_product(ln10_number, x)?)
+    })
+}
+
+/// Whether a number is an odd integer, or nil if it has a fraction.
+fn is_odd_integer(x: Number) -> Option<bool> {
+    let e = x.exponent;
+    if e < 0 {
+        return if x.mantissa != 0 { None } else { Some(false) };
+    }
+    if e >= 13 {
+        return Some(false);
+    }
+    if e < 12 && x.mantissa % Number::powers_of_ten()[12 - e as usize] != 0 {
+        return None;
+    }
+    Some(x.mantissa / Number::powers_of_ten()[12 - e as usize] % 2 == 1)
+}
+
+/// y^x, as e^(x ln|y|). A negative y needs a whole x, and the result is then
+/// negative when x is odd. Zero to a power that is not positive is Error 0.
+pub fn real_power(y: DecimalFloat, x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        let y = Number::from_decimal(&y);
+        let mut negate = false;
+        if y.negative {
+            match is_odd_integer(x) {
+                Some(odd) => negate = odd,
+                None => return Err(Failure::IMPROPER_OPERATION),
+            }
+        }
+        if y.mantissa == 0 {
+            if x.mantissa == 0 || x.negative {
+                return Err(Failure::IMPROPER_OPERATION);
+            }
+            return Ok(Number::ZERO);
+        }
+        let result = exponential_of_product(natural_log(y.magnitude())?, x)?;
+        Ok(if negate { result.negated() } else { result })
+    })
+}
+
+/// The square root. A negative number is Error 0.
+pub fn real_sqrt(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(square_root(x)?))
+}
+
+/// 1/x. Zero is Error 0.
+pub fn real_reciprocal(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(Number::divide(Number::ONE, x)?))
+}
+
+/// x².
+pub fn real_square(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(Number::multiply(x, x)))
+}
+
+/// x percent of y, with y the multiplicand.
+pub fn real_percent(y: DecimalFloat, x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(Number::multiply(Number::from_decimal(&y), x.scaled(-2))))
+}
+
+/// The percent difference of x from y: (x - y) / (y / 100). A zero y is Error 0.
+pub fn real_percent_change(y: DecimalFloat, x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        let y = Number::from_decimal(&y);
+        Ok(Number::divide(Number::add(x, y.negated()), y.scaled(-2))?)
+    })
+}
