@@ -1582,3 +1582,139 @@ pub fn complex_to_rectangular(re: DecimalFloat, im: DecimalFloat, mode: AngleMod
         Ok((parts.0.rounded_to_ten(), parts.1.rounded_to_ten()))
     })
 }
+
+/// The arc sine, or with `arc_cosine` the arc cosine, of a + ib, as ten-digit parts.
+///
+/// With p = |z + 1| and q = |z - 1|, the imaginary part is the logarithm of a
+/// quantity built from p + q and the real part an arc sine or arc tangent of one
+/// built from 2a / (p + q). The differences p - (|a| + 1) and q - ||a| - 1| are
+/// found as b² over the matching sums, so that nothing is lost to cancellation.
+fn arc_sine(a: Number, b: Number, arc_cosine: bool) -> Result<(Number, Number), Failure> {
+    let a_plus_one = Number::add(a.magnitude(), Number::ONE);
+    let b_squared = Number::multiply(b, b);
+    let p = square_root(Number::add(b_squared, Number::multiply(a_plus_one, a_plus_one)))?;
+    let t1 = Number::divide(b_squared, Number::add(p, a_plus_one))?;
+    let a_minus_one = Number::add(a.magnitude(), Number::MINUS_ONE);
+    let q = square_root(Number::add(b_squared, Number::multiply(a_minus_one, a_minus_one)))?;
+    let s2 = Number::add(a_minus_one.magnitude(), q);
+    let t2 = if s2.mantissa >= 1000 {
+        Number::divide(b_squared, s2)?
+    } else {
+        s2
+    };
+    let u = Number::add(t1, t2);
+    let v = Number::add(t1, s2);
+    let (w, other) = if a_minus_one.negative { (u, v) } else { (v, u) };
+    let w_plus_two = Number::add(w, Number::TWO);
+    let h = Number::multiply(w, Number::HALF);
+    let mut root = square_root(Number::multiply(h, Number::add(h, Number::TWO)).magnitude())?;
+    let mut im = natural_log_one_plus(Number::add(root, h))?.rounded_to_ten();
+    let mut im_negative = if b.mantissa != 0 { b.negative } else { !a.negative };
+    if arc_cosine {
+        im_negative = !im_negative;
+    }
+    im = if im.mantissa != 0 { im.with_sign(im_negative) } else { Number::ZERO };
+
+    let mut status = TrigStatus::from_mode(AngleMode::Radians);
+    status.insert(TrigStatus::ARC_SINE);
+    status.insert(TrigStatus::BIT13);
+    if arc_cosine {
+        status.insert(TrigStatus::COMPLEMENT);
+    }
+    let g = Number::divide(other, w_plus_two)?;
+    let mut re: Number;
+    if !Number::add(g, Number::new(true, 2_999_999_999_000, -1)).negative {
+        let x = Number::divide(a.doubled(), w_plus_two)?;
+        re = arc_tangent_with_sign(x, status, x.rounded_to_ten().negative)?;
+    } else {
+        let mut add_pi = false;
+        if arc_cosine {
+            add_pi = true;
+            status.remove(TrigStatus::COMPLEMENT);
+        } else {
+            status.insert(TrigStatus::COMPLEMENT);
+        }
+        root = square_root(Number::multiply(g.negated(), Number::add(g.negated(), Number::TWO)).magnitude())?;
+        re = arc_tangent(root, status)?;
+        if a.negative {
+            re = re.negated();
+            if add_pi {
+                re = Number::add(re, pi_number());
+            }
+        }
+    }
+    Ok((re.rounded_to_ten(), im))
+}
+
+pub fn complex_asin(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        let result = arc_sine(a, b, false)?;
+        Ok(result)
+    })
+}
+
+pub fn complex_acos(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        let result = arc_sine(a, b, true)?;
+        Ok(result)
+    })
+}
+
+/// asinh z = -i asin(iz).
+pub fn complex_asinh(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| {
+        let result = arc_sine(y.negated(), x, false)?;
+        Ok((result.1, result.0.negated()))
+    })
+}
+
+/// acosh z = ±i acos z, with the sign that makes the real part positive.
+pub fn complex_acosh(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        let result = arc_sine(a, b, true)?;
+        if result.1.mantissa != 0 && !result.1.negative {
+            return Ok((result.1, result.0.negated()));
+        }
+        Ok((result.1.negated(), result.0))
+    })
+}
+
+/// The arc tangent of a + ib, as ten-digit parts. The imaginary part is
+/// ln(1 + 4|b| / (a² + (|b| - 1)²)) / 4 and the real part half the angle of
+/// (1 - a² - b²) + 2ai. At ±i the imaginary part overflows.
+fn arc_tangent_of_complex(a: Number, b: Number) -> Result<(Number, Number), Failure> {
+    let b_minus_one = Number::add(b.magnitude(), Number::MINUS_ONE);
+    let a_squared = Number::multiply(a, a);
+    let d = Number::add(a_squared, Number::multiply(b_minus_one, b_minus_one));
+    let im: Number;
+    if d.rounded_to_ten().mantissa == 0 {
+        im = Number::new(false, 9_999_999_999_000, 100);
+    } else {
+        let x = Number::multiply(Number::divide(b.magnitude(), d)?, Number::FOUR);
+        im = Number::divide(natural_log_one_plus(x)?, Number::FOUR)?.rounded_to_ten();
+    }
+    let im = im.with_sign(b.negative);
+    let b_plus_one = Number::add(b_minus_one, Number::TWO);
+    let one_minus = Number::add(a_squared, Number::multiply(b_minus_one, b_plus_one)).negated();
+    let twice = a.doubled();
+    let mut theta = argument(one_minus, twice, TrigStatus::from_mode(AngleMode::Radians))?;
+    if twice.mantissa < 1000 {
+        theta = theta.with_sign(b.negative);
+    }
+    Ok((Number::multiply(theta, Number::HALF).rounded_to_ten(), im))
+}
+
+pub fn complex_atan(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        let result = arc_tangent_of_complex(a, b)?;
+        Ok(result)
+    })
+}
+
+/// atanh z = -i atan(iz).
+pub fn complex_atanh(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| {
+        let result = arc_tangent_of_complex(y.negated(), x)?;
+        Ok((result.1, result.0.negated()))
+    })
+}
