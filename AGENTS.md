@@ -153,11 +153,11 @@ Update this table as work lands. (Legend: ✅ done, 🚧 in progress, ⬜ not st
 | Component | Swift source | Rust target | Status |
 | --- | --- | --- | --- |
 | DecimalFloat | DecimalFloat.swift | src/decimal.rs | ✅ |
-| Extended/Firmware numbers + kernels | Firmware.swift, Extended.swift, DoubleDouble.swift | src/firmware.rs, src/dd.rs | 🚧 Firmware.swift + dd.rs done; Extended.swift remains |
-| Calculator state, keys, LCD | Calculator.swift | src/calculator.rs | 🚧 Key/Lcd/LcdCell done; Calculator struct remains |
-| Math functions (yx, sqrt, ln, ...) | Calculator+Functions.swift | src/functions.rs | ⬜ |
-| Finance (TVM, AMORT, NPV, IRR, bonds, SL/SOYD/DB) | Calculator+Finance.swift | src/finance.rs | ⬜ |
-| Program execution | Calculator+Program.swift | src/program.rs | ⬜ |
+| Extended/Firmware numbers + kernels | Firmware.swift, Extended.swift, DoubleDouble.swift | src/firmware.rs, src/dd.rs | ✅ |
+| Calculator state, keys, LCD | Calculator.swift | src/calculator.rs | ✅ |
+| Math functions (yx, sqrt, ln, ...) | Calculator+Functions.swift | src/functions.rs | ✅ |
+| Finance (TVM, AMORT, NPV, IRR, bonds, SL/SOYD/DB) | Calculator+Finance.swift | src/finance.rs | ✅ |
+| Program execution | Calculator+Program.swift | src/program.rs | ✅ |
 | Ops/keycodes | Operation.swift | src/op.rs | ✅ |
 | Continuous memory (persistence) | CalculatorModel.swift | lib (serde) + GUI | ⬜ |
 | Test harness + CalculatorTests | SN12CTests/CalculatorTests.swift | tests/machine.rs, tests/calculator.rs | ⬜ |
