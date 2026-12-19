@@ -2120,3 +2120,162 @@ pub fn real_atanh(x: DecimalFloat) -> RealResult {
             .with_sign(x.negative))
     })
 }
+
+/// n! for n from 0 to 99, by repeated addition in a twelve-digit register, as a
+/// ten-digit value. The final rounding doubles the three guard digits and then
+/// has the exponent added on top of them as well, as the firmware does, so a
+/// large exponent can round up a value below one half.
+#[allow(unused_assignments)] // `previous` is seeded for the first step, as in the firmware.
+fn factorial_of_integer(n: i32) -> Number {
+    let mut tens = n / 10;
+    let mut units = n % 10;
+    let mut product = Number::powers_of_ten()[11];
+    let mut previous = product;
+    let mut exponent: i32 = 0;
+    loop {
+        if product >= TEN_TO_12 {
+            product /= 10;
+            exponent += 1;
+        }
+        let mut a = (units as u64) * product;
+        if tens > 0 {
+            a = a / 10 + 1 + (tens as u64) * product;
+            exponent += 1;
+        }
+        previous = product;
+        product = a;
+        units -= 1;
+        if units < 0 {
+            units = 9;
+            tens -= 1;
+            if tens < 0 {
+                break;
+            }
+        }
+    }
+    let mut a = previous * 10;
+    a = (a + a % 1000) % TEN_TO_13 + exponent as u64;
+    Number::new(false, a - a % 1000, exponent)
+}
+
+/// How many factors x + 1, x + 2, ... the argument of the gamma series is raised
+/// by: the whole part of 3 - x, and not below zero.
+fn gamma_shift(x: Number) -> Number {
+    let distance = Number::add(x.negated(), Number::new(false, 3 * TEN_TO_12, 0)).rounded_to_ten();
+    if distance.negative {
+        Number::ZERO
+    } else {
+        distance.integer_part()
+    }
+}
+
+/// x! = Γ(x + 1) for a ten-digit x that is not a whole number in range. The
+/// argument is raised to 3 or more, the logarithm of the gamma function is found
+/// from a continued fraction in z², and the factors it was raised by are divided out.
+fn gamma(x: Number) -> Result<Number, Failure> {
+    let mut k = gamma_shift(x);
+    let z = Number::add(Number::add(k, x), Number::ONE);
+    let w = Number::multiply(Number::multiply(z, z), Number::new(false, 1_200_000_000_000, 1));
+    let mut t = Number::divide(
+        Number::new(true, 4_959_200_000_000, 2),
+        Number::add(w, Number::new(false, 5_500_000_000_000, 1)),
+    )?;
+    t = Number::divide(
+        Number::new(true, 5_359_200_000_000, 2),
+        Number::add(w, Number::add(t, Number::new(false, 3_034_800_000_000, 1))),
+    )?;
+    let p = Number::add(t, Number::new(false, 6_535_100_000_000, 1));
+    t = Number::divide(
+        Number::new(true, 8_480_000_000_000, 0),
+        Number::add(Number::multiply(w, Number::new(false, 7 * TEN_TO_12, 0)), p),
+    )?;
+    let d = Number::add(w, Number::add(t, Number::new(false, 4 * TEN_TO_12, -1)));
+    // ln sqrt(2π).
+    let log_root_two_pi = Number::new(false, 9_189_385_332_070, -1);
+    let s2 = Number::add(z.negated(), Number::add(Number::divide(z, d)?, log_root_two_pi));
+    let minus_half = Number::new(true, 5 * TEN_TO_12, -1);
+    let log_gamma = Number::add(Number::multiply(natural_log(z)?, Number::add(z, minus_half)), s2);
+    let mut g = exponential(log_gamma)?;
+    while k.mantissa != 0 {
+        g = Number::divide(g, Number::add(k, x))?;
+        k = Number::add(k, Number::MINUS_ONE);
+    }
+    Ok(g)
+}
+
+/// x!, by the integer routine for whole numbers from 0 to 99 and the gamma
+/// function otherwise. A negative whole number overflows.
+pub fn factorial(x: Number) -> Result<Number, Failure> {
+    let e = x.exponent;
+    if x.mantissa != 0 && e < 0 {
+        return Ok(gamma(x)?.rounded_to_ten());
+    }
+    if x.is_whole() {
+        if x.negative {
+            return Ok(Number::new(true, TEN_TO_12, 100));
+        }
+        if e >= 2 {
+            return Ok(Number::new(false, x.mantissa, e + 100));
+        }
+        return Ok(factorial_of_integer((x.mantissa / Number::powers_of_ten()[(12 - e) as usize]) as i32));
+    }
+    if e >= 2 {
+        return Ok(if x.negative { Number::ZERO } else { Number::new(false, TEN_TO_12, 100) });
+    }
+    Ok(gamma(x)?.rounded_to_ten())
+}
+
+/// x!, or Γ(x + 1) when x is not a whole number.
+pub fn real_factorial(x: DecimalFloat) -> RealResult {
+    real(x, |x| factorial(x))
+}
+
+/// Whether a number can be a count: a whole number that is not negative.
+fn is_count(t: Number) -> bool {
+    !t.negative && t.is_whole()
+}
+
+/// Permutations or combinations of y things taken x at a time, as a running
+/// product of ten-digit factors that stops once it overflows. For combinations
+/// the smaller of x and y - x is the number of factors, and each is divided by
+/// its index. Anything but whole numbers with x no more than y is Error 0.
+fn arrangements(x: Number, y: Number, combinations: bool) -> Result<Number, Failure> {
+    if !is_count(x) || !is_count(y) || (y.mantissa != 0 && y.exponent >= 10) {
+        return Err(Failure::IMPROPER_OPERATION);
+    }
+    let mut base = Number::add(y, x.negated()).rounded_to_ten();
+    if base.negative {
+        return Err(Failure::IMPROPER_OPERATION);
+    }
+    let mut count = x;
+    if combinations && Number::add(base, x.negated()).rounded_to_ten().negative {
+        std::mem::swap(&mut base, &mut count);
+    }
+    if count.mantissa == 0 {
+        return Ok(Number::ONE);
+    }
+    let mut i = Number::ONE;
+    let mut product = Number::add(Number::ONE, base);
+    while i != count {
+        i = Number::add(i, Number::ONE).rounded_to_ten();
+        let mut factor = Number::add(i, base);
+        if combinations {
+            factor = Number::divide(factor, i)?;
+        }
+        product = Number::multiply(factor, product);
+        if product.rounded_to_ten().exponent > 99 {
+            break;
+        }
+    }
+    Ok(product.rounded_to_ten())
+}
+
+/// Py,x: the permutations of y things taken x at a time.
+pub fn real_permutations(y: DecimalFloat, x: DecimalFloat) -> RealResult {
+    real(x, |x| arrangements(x, Number::from_decimal(&y), false))
+}
+
+/// Cy,x: the combinations of y things taken x at a time.
+pub fn real_combinations(y: DecimalFloat, x: DecimalFloat) -> RealResult {
+    real(x, |x| arrangements(x, Number::from_decimal(&y), true))
+}
