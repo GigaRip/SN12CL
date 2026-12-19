@@ -160,8 +160,8 @@ Update this table as work lands. (Legend: ✅ done, 🚧 in progress, ⬜ not st
 | Program execution | Calculator+Program.swift | src/program.rs | ✅ |
 | Ops/keycodes | Operation.swift | src/op.rs | ✅ |
 | Continuous memory (persistence) | CalculatorModel.swift | lib (serde) + GUI | ⬜ |
-| Test harness + CalculatorTests | SN12CTests/CalculatorTests.swift | tests/machine.rs, tests/calculator.rs | ⬜ |
-| Fixture replay tests | SN12CTests/FirmwareTests.swift | tests/firmware.rs | ⬜ |
+| Test harness + CalculatorTests | SN12CTests/CalculatorTests.swift | tests/machine.rs, tests/calculator.rs | ✅ |
+| Fixture replay tests | SN12CTests/FirmwareTests.swift | tests/firmware.rs | ✅ |
 | GUI: face, LCD, keys, keyboard | KeyView/LCDView/CalculatorView/KeyLayout/KeyableWindow/SN12CApp | src/main.rs, src/ui/ | ⬜ |
 | GUI: back label flip | BackView.swift | src/ui/back.rs | ⬜ |
 | Packaging (README, install hints) | README.md | README.md | ⬜ |
