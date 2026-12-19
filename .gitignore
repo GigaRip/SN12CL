@@ -3,3 +3,9 @@
 
 # Rust build artifacts
 /target
+
+# Linux downloads and Flatpak build trees
+/dist
+/.flatpak-build
+/.flatpak-repo
+/.flatpak-builder

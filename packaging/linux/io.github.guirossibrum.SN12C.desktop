@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SN-12C
+GenericName=Financial Calculator
+Comment=Recreation of the HP-12C financial calculator
+Exec=sn12c
+Icon=io.github.guirossibrum.SN12C
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.guirossibrum.SN12C
+Categories=Utility;Calculator;
+Keywords=calculator;financial;12C;RPN;TVM;amortization;

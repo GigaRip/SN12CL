@@ -25,7 +25,9 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([front::DESIGN.x, front::DESIGN.y])
             .with_resizable(false)
-            .with_title("SN-12C"),
+            .with_title("SN-12C")
+            // Matches the .desktop file, so launchers and docks pair the window with it.
+            .with_app_id("io.github.guirossibrum.SN12C"),
         ..Default::default()
     };
     eframe::run_native(

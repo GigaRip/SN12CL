@@ -28,7 +28,17 @@ original's semantics exactly, including quirks that mimic the HP firmware.
 │   ├── program.rs       ← port of SN12C/Calculator+Program.swift
 │   ├── op.rs            ← port of SN12C/Operation.swift (Fn, Arithmetic, Op)
 │   ├── main.rs          ← egui GUI binary
-│   └── ui/              ← GUI modules (calculator face, LCD, back label)
+│   └── ui/              ← GUI modules (face, LCD, legends, back label)
+├── assets/
+│   ├── fonts/           ← bundled Liberation Sans/Serif (OFL) for the legends
+│   └── icons/hicolor/   ← app icons (from upstream's AppIcon set)
+├── packaging/
+│   ├── linux/           ← .desktop, AppStream metainfo, tarball install.sh
+│   ├── flatpak/         ← Flatpak manifest
+│   ├── build-linux.sh   ← tarball/.deb/.rpm/AppImage (run on Ubuntu 22.04)
+│   ├── build-in-docker.sh ← runs build-linux.sh in an ubuntu:22.04 container
+│   └── build-flatpak.sh ← .flatpak bundle
+├── .github/workflows/linux-packages.yml ← builds all of the above; releases on v* tags
 ├── tests/
 │   ├── fixtures/        ← recorded HP firmware displays (the oracle, DO NOT EDIT)
 │   ├── machine.rs       ← shared test harness (port of CalculatorTests Machine)
@@ -110,6 +120,22 @@ Linux GUI system deps (if missing): `libwayland-dev`, `libx11-dev`, `libxcursor-
 Tests must pass before considering any porting task done. `cargo test` compares
 fixture displays position-for-position after every key, like the Swift test suite.
 
+## Packaging
+
+`README.md` holds the full instructions for users and for whoever builds the
+downloads. The key points for agents:
+
+- App ID `io.github.guirossibrum.SN12C`. It appears in the file names under
+  `packaging/` and `assets/icons/`, in `Cargo.toml` package metadata, in the scripts,
+  in the workflow, and in `with_app_id` in `src/main.rs`. Change it everywhere or
+  nowhere.
+- Release binaries must be built on Ubuntu 22.04 (CI runner or
+  `packaging/build-in-docker.sh`), never directly on this Arch machine: its glibc
+  is too new for other distros.
+- `desktop-file-validate packaging/linux/*.desktop` and
+  `appstreamcli validate --no-net packaging/linux/*.metainfo.xml` must pass.
+- `dist/` and the `.flatpak-*` build trees are gitignored.
+
 ## Fixture format (tests/fixtures/*.txt)
 
 Two lines per recorded sequence:
@@ -164,7 +190,7 @@ Update this table as work lands. (Legend: ✅ done, 🚧 in progress, ⬜ not st
 | Fixture replay tests | SN12CTests/FirmwareTests.swift | tests/firmware.rs | ✅ |
 | GUI: face, LCD, keys, keyboard | KeyView/LCDView/CalculatorView/KeyLayout/KeyableWindow/SN12CApp | src/main.rs, src/ui/ | ✅ |
 | GUI: back label flip | BackView.swift | src/ui/back.rs | ✅ |
-| Packaging (README, install hints) | README.md | README.md | ⬜ |
+| Packaging (README, .desktop, Flatpak, deb/rpm/AppImage, CI) | README.md | README.md, packaging/, .github/ | ✅ |
 
 Not in scope (macOS-specific, do not port): Sparkle auto-update
 (`CheckForUpdatesView.swift`), window shadow, app icons/packaging tooling.
