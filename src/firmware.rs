@@ -1268,3 +1268,317 @@ pub fn log_modulus_and_argument(
     let angle = argument(re, im, status)?;
     Ok((Number::multiply(log_of_square, Number::HALF), angle))
 }
+
+/// Runs a function of X. An Error leaves X as it was.
+pub fn guarded(
+    x_re: DecimalFloat,
+    x_im: DecimalFloat,
+    body: impl FnOnce(Number, Number) -> Result<(Number, Number), Failure>,
+) -> ComplexResult {
+    match body(Number::from_decimal(&x_re), Number::from_decimal(&x_im)) {
+        Ok((re, im)) => complex_result(re, im),
+        Err(failure) => ComplexResult {
+            re: x_re,
+            im: x_im,
+            overflow: false,
+            error: Some(failure.code),
+        },
+    }
+}
+
+/// e^u (cos v + i sin v) for thirteen-digit u and v, both parts rounded to ten digits.
+fn exponential_polar(u: Number, v: Number) -> Result<(Number, Number), Failure> {
+    let size = exponential(u)?;
+    let (cosine, sine) = cosine_and_sine(v, false)?;
+    Ok((
+        Number::multiply(size, cosine).rounded_to_ten(),
+        Number::multiply(sine, size).rounded_to_ten(),
+    ))
+}
+
+/// e^z.
+pub fn complex_exp(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| exponential_polar(x, y))
+}
+
+/// 10^z, as e^(z ln 10). With a zero imaginary part the real routine is used.
+pub fn complex_ten_to_x(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| {
+        let ln10_number = Number::new(false, LN10, 0);
+        if y.mantissa == 0 {
+            return Ok((exponential_of_product(ln10_number, x)?.rounded_to_ten(), Number::ZERO));
+        }
+        let product = complex_product(ln10_number, Number::ZERO, x, y);
+        exponential_polar(product.0, product.1)
+    })
+}
+
+/// y^x for complex y and x.
+pub fn complex_power(
+    y_re: DecimalFloat,
+    y_im: DecimalFloat,
+    x_re: DecimalFloat,
+    x_im: DecimalFloat,
+) -> ComplexResult {
+    guarded(x_re, x_im, |xre, xim| {
+        let yre = Number::from_decimal(&y_re);
+        let yim = Number::from_decimal(&y_im);
+        if (yre.mantissa != 0 || yim.mantissa != 0) && xim.mantissa != 0 {
+            // A complex exponent: e^(x ln y), with angles in radians.
+            let log = log_modulus_and_argument(yre, yim, TrigStatus::from_mode(AngleMode::Radians))?;
+            let product = complex_product(log.0, log.1, xre, xim);
+            return exponential_polar(product.0, product.1);
+        }
+        if yim.mantissa != 0 {
+            // A complex base and a real exponent: the same with the angle kept in degrees.
+            let log = log_modulus_and_argument(yre, yim, TrigStatus::from_mode(AngleMode::Degrees))?;
+            let product = complex_product(log.0, log.1, xre, xim);
+            let size = exponential(product.0)?;
+            let (cosine, sine) = cosine_and_sine(product.1, true)?;
+            return Ok((
+                Number::multiply(size, cosine).rounded_to_ten(),
+                Number::multiply(sine, size).rounded_to_ten(),
+            ));
+        }
+        // A real base, zero included; the imaginary part of the exponent is then ignored.
+        let angle = argument(yre, yim, TrigStatus::from_mode(AngleMode::Degrees))?;
+        let size = power(yre.magnitude(), xre)?;
+        let (cosine, sine) = cosine_and_sine(Number::multiply(xre, angle), true)?;
+        Ok((
+            Number::multiply(size, cosine).rounded_to_ten(),
+            Number::multiply(size, sine).rounded_to_ten(),
+        ))
+    })
+}
+
+/// sinh y and cosh y to thirteen digits for a ten-digit y. The sine comes from
+/// e^|y| - 1 = w as (w + w / (w + 1)) / 2, and the cosine from it as sqrt(1 + sinh²).
+fn sinh_and_cosh(y: Number) -> Result<(Number, Number), Failure> {
+    let mut sinh = y;
+    if y.mantissa != 0 && y.exponent > -8 {
+        let (power, power_minus_one) = exponential_and_minus_one(y.magnitude())?;
+        let sum = Number::add(power_minus_one, Number::divide(power_minus_one, power)?);
+        sinh = Number::multiply(sum, Number::HALF).with_sign(y.negative);
+    }
+    Ok((sinh, hypotenuse_with_one(sinh)?))
+}
+
+/// sqrt(1 + v²), or |v| when v is beyond the range of the machine.
+fn hypotenuse_with_one(v: Number) -> Result<Number, Failure> {
+    if v.mantissa / 1000 != 0 && v.exponent > 99 {
+        return Ok(v.magnitude());
+    }
+    if v.mantissa / 1000 != 0 && v.exponent < -99 {
+        return Ok(Number::ONE);
+    }
+    square_root(Number::add(Number::multiply(v, v), Number::ONE))
+}
+
+/// sin(x + iy) for ten-digit x and y, the parts rounded but not range-checked.
+fn sine(x: Number, y: Number) -> Result<(Number, Number), Failure> {
+    let (sinh, cosh) = sinh_and_cosh(y)?;
+    let (cosine, sine) = cosine_and_sine(x, false)?;
+    Ok((
+        Number::multiply(sine, cosh).rounded_to_ten(),
+        Number::multiply(cosine, sinh).rounded_to_ten(),
+    ))
+}
+
+/// cos(x + iy).
+fn cosine(x: Number, y: Number) -> Result<(Number, Number), Failure> {
+    let (sinh, cosh) = sinh_and_cosh(y)?;
+    let (cosine, sine) = cosine_and_sine(x, false)?;
+    Ok((
+        Number::multiply(cosine, cosh).rounded_to_ten(),
+        Number::multiply(sinh, sine).rounded_to_ten().sign_flipped(),
+    ))
+}
+
+/// tan(x + iy).
+fn tangent(x: Number, y: Number) -> Result<(Number, Number), Failure> {
+    let (sinh, cosh) = sinh_and_cosh(y)?;
+    let (cosine, sine) = cosine_and_sine(x, false)?;
+    let p = Number::multiply(cosine, sine);
+    let q = Number::multiply(sinh, cosh);
+    let d = Number::add(Number::multiply(sinh, sinh), Number::multiply(cosine, cosine));
+    Ok((
+        Number::divide(p, d)?.rounded_to_ten(),
+        Number::divide(q, d)?.rounded_to_ten(),
+    ))
+}
+
+pub fn complex_sin(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| sine(x, y))
+}
+
+pub fn complex_cos(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| cosine(x, y))
+}
+
+pub fn complex_tan(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| tangent(x, y))
+}
+
+/// The hyperbolic functions work on iz = -im + i re; sinh and tanh then multiply by -i.
+pub fn complex_sinh(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| {
+        let (real, imaginary) = sine(y.sign_flipped(), x)?;
+        Ok((imaginary, real.sign_flipped()))
+    })
+}
+
+pub fn complex_cosh(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| cosine(y.sign_flipped(), x))
+}
+
+pub fn complex_tanh(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| {
+        let (real, imaginary) = tangent(y.sign_flipped(), x)?;
+        Ok((imaginary, real.sign_flipped()))
+    })
+}
+
+/// y + x.
+pub fn complex_add(
+    y_re: DecimalFloat,
+    y_im: DecimalFloat,
+    x_re: DecimalFloat,
+    x_im: DecimalFloat,
+) -> ComplexResult {
+    guarded(x_re, x_im, |xre, xim| {
+        Ok((
+            Number::add(xre, Number::from_decimal(&y_re)).rounded_to_ten(),
+            Number::add(xim, Number::from_decimal(&y_im)).rounded_to_ten(),
+        ))
+    })
+}
+
+/// y - x, as (-x) + y.
+pub fn complex_subtract(
+    y_re: DecimalFloat,
+    y_im: DecimalFloat,
+    x_re: DecimalFloat,
+    x_im: DecimalFloat,
+) -> ComplexResult {
+    guarded(x_re, x_im, |xre, xim| {
+        Ok((
+            Number::add(xre.negated(), Number::from_decimal(&y_re)).rounded_to_ten(),
+            Number::add(xim.negated(), Number::from_decimal(&y_im)).rounded_to_ten(),
+        ))
+    })
+}
+
+/// y × x.
+pub fn complex_multiply(
+    y_re: DecimalFloat,
+    y_im: DecimalFloat,
+    x_re: DecimalFloat,
+    x_im: DecimalFloat,
+) -> ComplexResult {
+    guarded(x_re, x_im, |xre, xim| {
+        let product = complex_product(xre, xim, Number::from_decimal(&y_re), Number::from_decimal(&y_im));
+        Ok((product.0.rounded_to_ten(), product.1.rounded_to_ten()))
+    })
+}
+
+/// x².
+pub fn complex_square(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |x, y| {
+        let product = complex_product(x, y, x, y);
+        Ok((product.0.rounded_to_ten(), product.1.rounded_to_ten()))
+    })
+}
+
+/// y / x, as y times the conjugate of x over |x|². A zero divisor is Error 0.
+pub fn complex_divide(
+    y_re: DecimalFloat,
+    y_im: DecimalFloat,
+    x_re: DecimalFloat,
+    x_im: DecimalFloat,
+) -> ComplexResult {
+    guarded(x_re, x_im, |a, b| {
+        if Number::add(b.magnitude(), a.magnitude()).mantissa == 0 {
+            return Err(Failure::IMPROPER_OPERATION);
+        }
+        let product = complex_product(a, b.negated(), Number::from_decimal(&y_re), Number::from_decimal(&y_im));
+        let d = sum_of_squares(b, a);
+        Ok((
+            Number::divide(product.0, d)?.rounded_to_ten(),
+            Number::divide(product.1, d)?.rounded_to_ten(),
+        ))
+    })
+}
+
+/// 1/x, as the conjugate of x over |x|². Zero is Error 0.
+pub fn complex_reciprocal(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        if Number::add(b.magnitude(), a.magnitude()).mantissa == 0 {
+            return Err(Failure::IMPROPER_OPERATION);
+        }
+        let d = sum_of_squares(b, a);
+        Ok((
+            Number::divide(a, d)?.rounded_to_ten(),
+            Number::divide(b.negated(), d)?.rounded_to_ten(),
+        ))
+    })
+}
+
+/// |x|, with a zero imaginary part.
+pub fn complex_abs(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| Ok((modulus(a, b)?.rounded_to_ten(), Number::ZERO)))
+}
+
+/// The square root with a real part that is not negative: u = sqrt((|z| + |a|) / 2)
+/// and v = b / 2u, which change places when the real part a is negative.
+pub fn complex_sqrt(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        let u = square_root(Number::multiply(Number::add(modulus(a, b)?, a.magnitude()), Number::HALF))?;
+        let rounded = u.rounded_to_ten();
+        if rounded.mantissa == 0 {
+            return Ok((Number::ZERO, Number::ZERO));
+        }
+        let v = Number::divide(b, u.doubled())?.rounded_to_ten();
+        if !a.negative {
+            return Ok((rounded, v));
+        }
+        Ok((v.magnitude(), rounded.with_sign(v.negative)))
+    })
+}
+
+/// ln x: ln|x| and the argument in radians. Zero is Error 0.
+pub fn complex_ln(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        let log = log_modulus_and_argument(a, b, TrigStatus::from_mode(AngleMode::Radians))?;
+        Ok((log.0.rounded_to_ten(), log.1.rounded_to_ten()))
+    })
+}
+
+/// log x: both parts of ln x divided by ln 10 at thirteen digits.
+pub fn complex_log(re: DecimalFloat, im: DecimalFloat) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        let log = log_modulus_and_argument(a, b, TrigStatus::from_mode(AngleMode::Radians))?;
+        let ln10_number = Number::new(false, LN10, 0);
+        Ok((
+            Number::divide(log.0, ln10_number)?.rounded_to_ten(),
+            Number::divide(log.1, ln10_number)?.rounded_to_ten(),
+        ))
+    })
+}
+
+/// To polar form: the magnitude in the real part and the angle in the imaginary part.
+pub fn complex_to_polar(re: DecimalFloat, im: DecimalFloat, mode: AngleMode) -> ComplexResult {
+    guarded(re, im, |a, b| {
+        Ok((
+            modulus(a, b)?.rounded_to_ten(),
+            argument(a, b, TrigStatus::from_mode(mode))?.rounded_to_ten(),
+        ))
+    })
+}
+
+/// To rectangular form: `re` is the magnitude and `im` the angle.
+pub fn complex_to_rectangular(re: DecimalFloat, im: DecimalFloat, mode: AngleMode) -> ComplexResult {
+    guarded(re, im, |radius, angle| {
+        let parts = rectangular(angle, Some(radius), mode)?;
+        Ok((parts.0.rounded_to_ten(), parts.1.rounded_to_ten()))
+    })
+}
