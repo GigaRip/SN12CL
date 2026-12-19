@@ -1,0 +1,1270 @@
+// -----------------------------------------------------------------------------
+// Copyright © 2026 GigaRip LLC.
+//
+// Licensed under the MIT License or the Apache License, Version 2.0, at your
+// option. See LICENSE-MIT and LICENSE-APACHE in the repository root.
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// -----------------------------------------------------------------------------
+
+//! The mathematics of the HP-12C as its firmware does it: thirteen-digit decimal
+//! arithmetic, the digit-by-digit kernels built on it, and the functions that use them.
+//! Everything here is integer arithmetic that follows the microcode step by step, so
+//! the answers agree with the calculator in every digit. (Port of Firmware.swift.)
+
+use crate::decimal::DecimalFloat;
+use std::fmt;
+
+/// An Error display. `code` is the number shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub code: i32,
+}
+
+impl Failure {
+    /// Error 0: an improper mathematical operation.
+    pub const IMPROPER_OPERATION: Failure = Failure { code: 0 };
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Error {}", self.code)
+    }
+}
+
+impl std::error::Error for Failure {}
+
+/// What a Complex-mode function leaves in X.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ComplexResult {
+    pub re: DecimalFloat,
+    pub im: DecimalFloat,
+    /// Set when either part went past 9.999999999 × 10^99 and was held there.
+    pub overflow: bool,
+    /// The number of the Error shown, if any. The parts are then X as it was.
+    pub error: Option<i32>,
+}
+
+/// The unit of angles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AngleMode {
+    Degrees,
+    Radians,
+    Grads,
+}
+
+/// A number as the firmware holds it part-way through a calculation: a sign, a
+/// thirteen-digit mantissa and a power of ten. A ten-digit number is the same with
+/// the last three digits zero. The sign and the exponent of a zero are kept as the
+/// firmware leaves them, because a few routines look at them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Number {
+    pub negative: bool,
+    /// Zero, or thirteen digits in 1_000_000_000_000...9_999_999_999_999.
+    pub mantissa: u64,
+    /// Power of ten of the leading mantissa digit.
+    pub exponent: i32,
+}
+
+pub const TEN_TO_12: u64 = 1_000_000_000_000;
+pub const TEN_TO_13: u64 = 10_000_000_000_000;
+pub const TEN_TO_14: u64 = 100_000_000_000_000;
+
+impl Number {
+    pub const ZERO: Number = Number { negative: false, mantissa: 0, exponent: 0 };
+    pub const ONE: Number = Number { negative: false, mantissa: TEN_TO_12, exponent: 0 };
+    pub const MINUS_ONE: Number = Number { negative: true, mantissa: TEN_TO_12, exponent: 0 };
+    pub const TWO: Number = Number { negative: false, mantissa: 2 * TEN_TO_12, exponent: 0 };
+    pub const FOUR: Number = Number { negative: false, mantissa: 4 * TEN_TO_12, exponent: 0 };
+    pub const HALF: Number = Number { negative: false, mantissa: 5 * TEN_TO_12, exponent: -1 };
+    pub const NINETY: Number = Number { negative: false, mantissa: 9 * TEN_TO_12, exponent: 1 };
+    /// Ninety with its exponent one lower, as the degree conversions use it.
+    pub const NINE: Number = Number { negative: false, mantissa: 9 * TEN_TO_12, exponent: -1 };
+
+    pub const fn new(negative: bool, mantissa: u64, exponent: i32) -> Number {
+        Number { negative, mantissa, exponent }
+    }
+
+    /// A ten-digit number, exactly.
+    pub fn from_decimal(value: &DecimalFloat) -> Number {
+        if value.is_zero() {
+            return Number::ZERO;
+        }
+        Number {
+            negative: value.negative,
+            mantissa: value.mantissa * 1000,
+            exponent: value.exponent,
+        }
+    }
+
+    pub fn is_zero(self) -> bool {
+        self.mantissa == 0
+    }
+
+    /// The ten leading digits as a stored number. The last three digits are dropped,
+    /// not rounded, and the exponent must already be in range.
+    pub fn decimal_float(self) -> DecimalFloat {
+        let digits = self.mantissa / 1000;
+        if digits == 0 {
+            return DecimalFloat::ZERO;
+        }
+        DecimalFloat::new(self.negative, digits, self.exponent)
+    }
+
+    /// The sign changed, even that of a zero.
+    pub fn sign_flipped(self) -> Number {
+        Number::new(!self.negative, self.mantissa, self.exponent)
+    }
+
+    /// The number with the opposite sign. Zero stays a plain zero.
+    pub fn negated(self) -> Number {
+        if self.is_zero() {
+            Number::ZERO
+        } else {
+            self.sign_flipped()
+        }
+    }
+
+    /// The sign cleared.
+    pub fn magnitude(self) -> Number {
+        Number::new(false, self.mantissa, self.exponent)
+    }
+
+    /// The same digits and exponent with the sign given.
+    pub fn with_sign(self, negative: bool) -> Number {
+        Number::new(negative, self.mantissa, self.exponent)
+    }
+
+    /// Powers of ten that fit in 64 bits.
+    pub fn powers_of_ten() -> [u64; 19] {
+        let mut powers = [0u64; 19];
+        powers[0] = 1;
+        let mut i = 1;
+        while i < 19 {
+            powers[i] = powers[i - 1] * 10;
+            i += 1;
+        }
+        powers
+    }
+
+    /// `value` with its last `count` digits dropped.
+    pub fn dropping_digits(value: u64, count: i32) -> u64 {
+        if count < 19 {
+            value / Number::powers_of_ten()[count as usize]
+        } else {
+            0
+        }
+    }
+
+    /// `a - b` in a fourteen-digit register, where a borrow off the top is lost.
+    pub fn subtract_in14_digits(a: u64, b: u64) -> u64 {
+        (a % TEN_TO_14 + TEN_TO_14 - b % TEN_TO_14) % TEN_TO_14
+    }
+
+    /// Division rounding toward minus infinity.
+    pub fn floor_divide(a: i32, b: i32) -> i32 {
+        let quotient = a / b;
+        if a % b != 0 && (a < 0) != (b < 0) {
+            quotient - 1
+        } else {
+            quotient
+        }
+    }
+
+    /// Exponents live in a three-digit ten's complement field, so they wrap around
+    /// outside -500...499.
+    pub fn wrap_exponent(exponent: i32) -> i32 {
+        let shifted = (exponent + 500) % 1000;
+        (if shifted < 0 { shifted + 1000 } else { shifted }) - 500
+    }
+
+    /// Turns the raw result of an operation, of up to fourteen digits, into a number
+    /// of thirteen digits: one digit is dropped from the right if there are fourteen,
+    /// and leading zeros are shifted out. A zero result keeps the exponent it has.
+    pub fn normalized(negative: bool, raw: u64, exponent: i32) -> Number {
+        let mut value = raw;
+        let mut exponent = exponent;
+        if value >= TEN_TO_13 {
+            value /= 10;
+            exponent += 1;
+        }
+        if value == 0 {
+            return Number::new(false, 0, Number::wrap_exponent(exponent));
+        }
+        while value < TEN_TO_12 {
+            value *= 10;
+            exponent -= 1;
+        }
+        Number::new(negative, value, Number::wrap_exponent(exponent))
+    }
+
+    /// Rounded half up to ten digits, the value every arithmetic routine also leaves
+    /// for storing. The exponent is not checked.
+    pub fn rounded_to_ten(self) -> Number {
+        let mut digits = self.mantissa / 1000;
+        let mut exponent = self.exponent;
+        if self.mantissa % 1000 >= 500 {
+            digits += 1;
+            if digits == 10_000_000_000 {
+                digits = 1_000_000_000;
+                exponent += 1;
+            }
+        }
+        if digits == 0 {
+            return Number::ZERO;
+        }
+        Number::new(self.negative, digits * 1000, exponent)
+    }
+
+    /// The range check of a ten-digit result: past the largest number it becomes the
+    /// largest number with `overflow` set, and too small to hold it becomes zero.
+    pub fn range_checked(self, overflow: &mut bool) -> Number {
+        if self.mantissa == 0 {
+            return Number::ZERO;
+        }
+        if self.exponent > 99 {
+            *overflow = true;
+            return Number::new(self.negative, 9_999_999_999_000, 99);
+        }
+        if self.exponent < -99 {
+            return Number::ZERO;
+        }
+        self
+    }
+
+    /// The sum. The smaller number is shifted right to line up with the larger one and
+    /// loses the digits that fall off. When the signs differ the larger number first
+    /// gains a fourteenth digit, and the smaller one is rounded away from zero as it
+    /// is shifted.
+    pub fn add(x: Number, y: Number) -> Number {
+        if x.mantissa == 0 {
+            return Number::normalized(y.negative, y.mantissa, y.exponent);
+        }
+        if y.mantissa == 0 {
+            return Number::normalized(x.negative, x.mantissa, x.exponent);
+        }
+        let (small, big) = if y.exponent < x.exponent {
+            (y, x)
+        } else if x.exponent < y.exponent {
+            (x, y)
+        } else if x.mantissa < y.mantissa {
+            (x, y)
+        } else {
+            (y, x)
+        };
+        let mut shift = big.exponent - small.exponent;
+        let exponent = big.exponent;
+        if small.negative == big.negative {
+            let shifted = if shift < 13 {
+                small.mantissa / Number::powers_of_ten()[shift as usize]
+            } else {
+                0
+            };
+            return Number::normalized(big.negative, big.mantissa + shifted, exponent);
+        }
+        if shift == 0 {
+            return Number::normalized(big.negative, big.mantissa - small.mantissa, exponent);
+        }
+        shift -= 1;
+        let mut taken = 0u64;
+        if shift < 13 {
+            let divisor = Number::powers_of_ten()[shift as usize];
+            taken = (small.mantissa + divisor - 1) / divisor;
+        }
+        Number::normalized(big.negative, 10 * big.mantissa - taken, exponent - 1)
+    }
+
+    /// The product before it is brought to thirteen digits. The firmware multiplies by
+    /// one digit of `y` at a time, from the last, and drops a digit of the running
+    /// total at every step, so the last digit can depend on the order of the operands.
+    pub fn multiply_raw(x: Number, y: Number) -> (bool, u64, i32) {
+        let mut total = 0u64;
+        let mut multiplier = y.mantissa;
+        for _ in 0..13 {
+            total = total / 10 + x.mantissa * (multiplier % 10);
+            multiplier /= 10;
+        }
+        (x.negative != y.negative, total, x.exponent + y.exponent)
+    }
+
+    /// The product, with `x` the multiplicand and `y` the multiplier.
+    pub fn multiply(x: Number, y: Number) -> Number {
+        let (negative, raw, exponent) = Number::multiply_raw(x, y);
+        Number::normalized(negative, raw, exponent)
+    }
+
+    /// Thirteen quotient digits of `a / b`, found a digit at a time. Each digit is the
+    /// count of subtractions kept in one decimal digit, so only its last digit stays
+    /// if the dividend is ten or more times the divisor.
+    pub fn quotient_digits(a: u64, b: u64) -> u64 {
+        let mut remainder = a;
+        let mut quotient = 0u64;
+        for _ in 0..13 {
+            quotient = quotient * 10 + remainder / b % 10;
+            remainder = remainder % b * 10;
+        }
+        quotient
+    }
+
+    /// The quotient, cut off after thirteen digits. A zero divisor is Error 0.
+    pub fn divide(x: Number, y: Number) -> Result<Number, Failure> {
+        if y.mantissa == 0 {
+            return Err(Failure::IMPROPER_OPERATION);
+        }
+        let mut dividend = x.mantissa;
+        let mut exponent = x.exponent - y.exponent;
+        if dividend < y.mantissa {
+            dividend *= 10;
+            exponent -= 1;
+        }
+        Ok(Number::normalized(
+            x.negative != y.negative,
+            Number::quotient_digits(dividend, y.mantissa),
+            exponent,
+        ))
+    }
+
+    /// Twice the number, dropping the digit that falls off the end.
+    pub fn doubled(self) -> Number {
+        let mut result = self;
+        result.mantissa *= 2;
+        if result.mantissa >= TEN_TO_13 {
+            result.mantissa /= 10;
+            result.exponent += 1;
+        }
+        result
+    }
+
+    /// The quotient as the divide routine leaves it, cut off after thirteen digits but
+    /// with any leading zeros still in place: when `x` is not normalized, neither is
+    /// the result. A divisor with nothing in its ten leading digits is Error 0.
+    pub fn divide_raw(x: Number, y: Number) -> Result<Number, Failure> {
+        if y.mantissa / 1000 == 0 {
+            return Err(Failure::IMPROPER_OPERATION);
+        }
+        let mut dividend = x.mantissa;
+        let mut exponent = x.exponent - y.exponent;
+        if dividend < y.mantissa {
+            dividend *= 10;
+            exponent -= 1;
+        }
+        Ok(Number::new(
+            x.negative != y.negative,
+            Number::quotient_digits(dividend, y.mantissa),
+            exponent,
+        ))
+    }
+
+    /// The exponent changed by `shift`: the number times a power of ten.
+    pub fn scaled(self, shift: i32) -> Number {
+        Number::new(self.negative, self.mantissa, self.exponent + shift)
+    }
+
+    /// The whole part of a ten-digit number, toward zero.
+    pub fn integer_part(self) -> Number {
+        if self.mantissa == 0 || self.exponent < 0 {
+            return Number::ZERO;
+        }
+        if self.exponent >= 12 {
+            return self;
+        }
+        let cut = Number::powers_of_ten()[12 - self.exponent as usize];
+        Number::new(self.negative, self.mantissa - self.mantissa % cut, self.exponent)
+    }
+
+    /// Whether a ten-digit number has no fraction.
+    pub fn is_whole(self) -> bool {
+        if self.mantissa == 0 {
+            return true;
+        }
+        if self.exponent < 0 {
+            return false;
+        }
+        if self.exponent >= 12 {
+            return true;
+        }
+        self.mantissa % Number::powers_of_ten()[12 - self.exponent as usize] == 0
+    }
+}
+/// ln 10.
+pub const LN10: u64 = 2_302_585_092_994;
+/// ln(1 + 10^-j) × 10^(13 + j) for j = 0...6.
+pub const LN_ONE_PLUS_POWERS: [u64; 7] = [
+    6_931_471_805_600,
+    9_531_017_980_433,
+    9_950_330_853_168,
+    9_995_003_330_835,
+    9_999_500_033_331,
+    9_999_950_000_333,
+    9_999_995_000_003,
+];
+
+/// Turns a small remainder r, with mantissa `a` and exponent `exponent`, into
+/// r / (1 - r/2). It is left alone when r/2 is too small to change 1 in its
+/// thirteenth digit.
+fn second_order(a: u64, exponent: i32) -> (u64, i32) {
+    let half = Number::dropping_digits(5 * a, -exponent);
+    if half == 0 {
+        return (a, exponent);
+    }
+    let divisor = TEN_TO_13 - half;
+    let mut a = a;
+    let mut exponent = exponent + 1;
+    if a < divisor {
+        a *= 10;
+        exponent -= 1;
+    }
+    (Number::quotient_digits(a, divisor), exponent)
+}
+
+/// e^x for a thirteen-digit x. The exponent of the result is not range-checked:
+/// past the range of the machine the result is 9.999999999999 with exponent 199
+/// or -200.
+pub fn exponential(x: Number) -> Result<Number, Failure> {
+    exponential_pair(x, false).map(|pair| pair.0)
+}
+
+/// e^x together with e^x - 1 kept accurate for small x.
+pub fn exponential_and_minus_one(x: Number) -> Result<(Number, Number), Failure> {
+    exponential_pair(x, true)
+}
+
+/// The body of e^x. The argument is split into a multiple of ln 10, counts of
+/// ln(1 + 10^-j) for j = 0...6 and a small remainder; the result is then built up
+/// by multiplying by (1 + 10^-j) that many times, which takes only shifts and
+/// adds. With `minus_one` the remainder gets a second-order correction, and
+/// e^x - 1 is returned as well.
+fn exponential_pair(x: Number, minus_one: bool) -> Result<(Number, Number), Failure> {
+    let negative = x.negative;
+    let mut a = x.mantissa;
+    let mut e = x.exponent;
+    let mut counts = [0i32; 7];
+    let mut tens = 0i32;
+    // A fourteen-digit argument is cut to thirteen digits when it is below 1.
+    while e < 0 && a >= TEN_TO_13 {
+        a /= 10;
+        e += 1;
+    }
+    let j: i32;
+    let mut cx: i32;
+    if e >= 0 {
+        // The whole part of x / ln 10, a digit for each step of the exponent.
+        loop {
+            while a >= LN10 {
+                a -= LN10;
+                tens += 1;
+            }
+            a *= 10;
+            e -= 1;
+            if e < 0 {
+                break;
+            }
+            tens *= 10;
+            if tens >= 1000 {
+                return Ok(exponential_overflow(negative));
+            }
+        }
+        if tens >= 200 {
+            return Ok(exponential_overflow(negative));
+        }
+        j = 0;
+        cx = -1;
+    } else {
+        cx = e;
+        j = -e - 1;
+    }
+    // Pseudo-division: x is the sum of counts[j] × ln(1 + 10^-j) and a remainder.
+    if j <= 6 {
+        let mut j = j;
+        loop {
+            while a >= LN_ONE_PLUS_POWERS[j as usize] {
+                a -= LN_ONE_PLUS_POWERS[j as usize];
+                counts[j as usize] += 1;
+            }
+            if j == 6 {
+                break;
+            }
+            a *= 10;
+            cx -= 1;
+            j += 1;
+        }
+    }
+    if minus_one {
+        (a, cx) = second_order(a, cx);
+    }
+    // Pseudo-multiplication: a holds (y - 1) × 10^(13 + j).
+    let mut j = 6i32;
+    loop {
+        if tens == 0 && counts.iter().all(|&c| c == 0) {
+            return Ok(exponential_near_one(negative, a, cx));
+        }
+        while counts[j as usize] > 0 {
+            counts[j as usize] -= 1;
+            a = (a + a / Number::powers_of_ten()[j as usize] + TEN_TO_13) % TEN_TO_14;
+        }
+        cx += 1;
+        a /= 10;
+        j -= 1;
+        if j < 0 {
+            break;
+        }
+    }
+    let mut y = Number::new(false, a + TEN_TO_12, tens);
+    if negative {
+        y = Number::divide(Number::ONE, y)?;
+    }
+    Ok((y, Number::add(y, Number::MINUS_ONE)))
+}
+
+/// The result of e^x when it is out of range.
+fn exponential_overflow(negative: bool) -> (Number, Number) {
+    let y = Number::new(negative, TEN_TO_13 - 1, if negative { -200 } else { 199 });
+    (y, Number::add(y, Number::MINUS_ONE))
+}
+
+/// The end of e^x when the result is 1 + v with v = e^|x| - 1 small. For a negative
+/// x, v becomes -v / (1 + v), or just -v when 1 + v would not differ from 1.
+fn exponential_near_one(negative: bool, a: u64, exponent: i32) -> (Number, Number) {
+    let mut v = Number::new(false, a, exponent);
+    if negative {
+        let shifted = Number::dropping_digits(a, -exponent);
+        if shifted != 0 {
+            let divisor = shifted + TEN_TO_12;
+            let mut a = a;
+            let mut e = exponent;
+            if a < divisor {
+                a *= 10;
+                e -= 1;
+            }
+            v = Number::new(true, Number::quotient_digits(a, divisor), e);
+        } else {
+            v = Number::new(true, a, exponent);
+        }
+    }
+    (Number::add(v, Number::ONE), v)
+}
+
+/// e^(u × v), using all fourteen digits of the product when it has them.
+pub fn exponential_of_product(u: Number, v: Number) -> Result<Number, Failure> {
+    let product = Number::multiply_raw(u, v);
+    if product.1 >= TEN_TO_13 {
+        return exponential(Number::new(product.0, product.1, product.2));
+    }
+    exponential(Number::normalized(product.0, product.1, product.2))
+}
+
+/// e^(u × v) together with e^(u × v) - 1, using all fourteen digits of the product
+/// when it has them. The financial functions raise one plus the rate to a power this way.
+pub fn exponential_of_product_and_minus_one(
+    u: Number,
+    v: Number,
+) -> Result<(Number, Number), Failure> {
+    let product = Number::multiply_raw(u, v);
+    if product.1 >= TEN_TO_13 {
+        return exponential_pair(Number::new(product.0, product.1, product.2), true);
+    }
+    exponential_pair(Number::normalized(product.0, product.1, product.2), true)
+}
+
+/// y^x for a thirteen-digit y that is not negative, as e^(x ln y). The exponent of
+/// the result is not range-checked. Zero to a power that is not positive is Error 0.
+pub fn power(y: Number, x: Number) -> Result<Number, Failure> {
+    if y.mantissa == 0 {
+        if x.mantissa == 0 || x.negative {
+            return Err(Failure::IMPROPER_OPERATION);
+        }
+        return Ok(Number::ZERO);
+    }
+    exponential_of_product(natural_log(y)?, x)
+}
+
+/// The square root to thirteen digits, a digit at a time: the trial value is
+/// subtracted from five times the number for as long as it fits, growing by one in
+/// the digit being found each time. A negative number is Error 0.
+pub fn square_root(x: Number) -> Result<Number, Failure> {
+    if x.negative && x.mantissa != 0 {
+        return Err(Failure::IMPROPER_OPERATION);
+    }
+    if x.mantissa == 0 {
+        return Ok(Number::ZERO);
+    }
+    let mut a = 5 * x.mantissa;
+    if x.exponent % 2 == 0 {
+        a /= 10;
+    }
+    let mut c = 5 * Number::powers_of_ten()[11];
+    let mut place = 12i32;
+    loop {
+        while a >= c {
+            a -= c;
+            c += Number::powers_of_ten()[place as usize];
+        }
+        a *= 10;
+        if place == 0 {
+            break;
+        }
+        // The trailing 5 of the trial value moves one place right, and is lost at the end.
+        let unit = Number::powers_of_ten()[place as usize];
+        c = c / unit * unit + c % unit / 10;
+        place -= 1;
+    }
+    Ok(Number::new(false, c, Number::floor_divide(x.exponent, 2)))
+}
+
+/// ln x for a thirteen-digit x. Zero or a negative number is Error 0.
+pub fn natural_log(x: Number) -> Result<Number, Failure> {
+    let m = x.mantissa;
+    let e = x.exponent;
+    if x.negative || m == 0 {
+        return Err(Failure::IMPROPER_OPERATION);
+    }
+    if e != 0 {
+        // ln x = e ln 10 + ln m: the mantissa is driven up to 10.
+        return Ok(log_series(
+            TEN_TO_13 - m,
+            0,
+            if e < 0 { -e - 1 } else { e },
+            e < 0,
+        ));
+    }
+    let mut a = m - TEN_TO_12;
+    if a == 0 {
+        return Ok(Number::ZERO);
+    }
+    // 1 <= x < 10: ln x = -ln(1 - u) with u = (x - 1) / x.
+    let mut ux = 0i32;
+    while a < TEN_TO_12 {
+        a *= 10;
+        ux -= 1;
+    }
+    if a < m {
+        a *= 10;
+        ux -= 1;
+    }
+    Ok(log_of_complement(Number::quotient_digits(a, m), ux, false))
+}
+
+/// ln(1 + x) for a thirteen-digit x, accurate when x is small.
+pub fn natural_log_one_plus(x: Number) -> Result<Number, Failure> {
+    let mut m = x.mantissa;
+    let mut e = x.exponent;
+    if e >= -1 {
+        return natural_log(Number::add(x, Number::ONE));
+    }
+    if x.negative {
+        return Ok(log_of_complement(m, e, true));
+    }
+    let shifted = Number::dropping_digits(m, -e);
+    if shifted != 0 {
+        // u = x / (1 + x).
+        let divisor = shifted + TEN_TO_12;
+        if m < divisor {
+            m *= 10;
+            e -= 1;
+        }
+        m = Number::quotient_digits(m, divisor);
+    }
+    Ok(log_of_complement(m, e, false))
+}
+
+/// -ln(1 - u) for u with mantissa `a` and exponent `ux`, which is below zero; the
+/// result is negated if `negative`.
+fn log_of_complement(a: u64, ux: i32, negative: bool) -> Number {
+    if ux <= -8 {
+        let (mantissa, exponent) = second_order(a, ux);
+        return Number::normalized(negative, mantissa, exponent);
+    }
+    log_series(a, -ux - 1, 0, negative)
+}
+
+/// The body of the logarithm. `start` is the distance of the mantissa from 10, or
+/// of 1 - u from 1, times 10^first_step. It is multiplied by (1 + 10^-j) for as long
+/// as the distance stays positive, and the logarithms of those factors are then
+/// added up. `tens` is the number of times ln 10 is to be added.
+fn log_series(start: u64, first_step: i32, tens: i32, negative: bool) -> Number {
+    let mut a = start;
+    let mut tens = tens;
+    let mut counts = [0u64; 7];
+    let mut j = first_step;
+    while j < 7 {
+        loop {
+            let next = a + a / Number::powers_of_ten()[j as usize];
+            if next < TEN_TO_13 {
+                break;
+            }
+            a = next - TEN_TO_13;
+            counts[j as usize] += 1;
+        }
+        a *= 10;
+        j += 1;
+    }
+    let mut cx = -7i32;
+    a /= 10;
+    if tens == 0 {
+        (a, cx) = second_order(a, cx);
+    }
+    let mut j = 6i32;
+    loop {
+        a += counts[j as usize] * LN_ONE_PLUS_POWERS[j as usize];
+        counts[j as usize] = 0;
+        cx += 1;
+        if tens == 0 && counts.iter().all(|&c| c == 0) {
+            break;
+        }
+        if j == 0 {
+            // Round to thirteen digits and bring in the exponent, a decimal digit at a time.
+            a = (a + a % 10) / 10;
+            if !negative {
+                a = Number::subtract_in14_digits(LN10, a);
+            }
+            loop {
+                a += (tens % 10) as u64 * LN10;
+                tens /= 10;
+                cx += 1;
+                if tens == 0 {
+                    break;
+                }
+                a /= 10;
+            }
+            break;
+        }
+        j -= 1;
+        a /= 10;
+    }
+    if a >= TEN_TO_13 {
+        a /= 10;
+    } else {
+        cx -= 1;
+    }
+    Number::normalized(negative, a, cx)
+}
+/// π/4.
+pub const QUARTER_PI: u64 = 7_853_981_633_975;
+/// π/2, 1.570796326795.
+pub const HALF_PI: u64 = 2 * QUARTER_PI / 10;
+/// 2π, 6.283185307180.
+pub const TWO_PI: u64 = 8 * QUARTER_PI / 10;
+pub fn half_pi_number() -> Number {
+    Number::new(false, HALF_PI, 0)
+}
+/// π as twice the mantissa of π/2.
+pub fn pi_number() -> Number {
+    Number::new(false, 2 * HALF_PI, 0)
+}
+/// atan(10^-j) × 10^(13 + j) for j = 1...6. There is no entry for j = 0.
+pub const ARC_TANGENT_OF_POWERS: [u64; 7] = [
+    0,
+    9_966_865_249_116,
+    9_999_666_686_665,
+    9_999_996_666_669,
+    9_999_999_966_667,
+    9_999_999_999_667,
+    9_999_999_999_997,
+];
+
+/// The status bits the trigonometric routines are entered with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrigStatus(u32);
+
+impl TrigStatus {
+    const RADIANS: u32 = 1 << 4;
+    /// Without `radians`, the angle is in grads. With neither, it is in degrees.
+    const GRADS: u32 = 1 << 5;
+    /// The result is to be negative.
+    const NEGATE: u32 = 1 << 6;
+    /// A quarter turn is to be added to the result.
+    const ADD_QUARTER_TURN: u32 = 1 << 7;
+    /// The result is to be taken from a quarter turn.
+    const COMPLEMENT: u32 = 1 << 10;
+    /// The arc sine is wanted, not the arc tangent.
+    const ARC_SINE: u32 = 1 << 12;
+    /// Status bit 13, which changes how a negative argument is treated.
+    const BIT13: u32 = 1 << 13;
+
+    /// The bits that give the unit of angles.
+    pub fn from_mode(mode: AngleMode) -> TrigStatus {
+        match mode {
+            AngleMode::Degrees => TrigStatus(0),
+            AngleMode::Radians => TrigStatus(Self::RADIANS | Self::GRADS),
+            AngleMode::Grads => TrigStatus(Self::GRADS),
+        }
+    }
+
+    pub fn contains(self, bit: u32) -> bool {
+        self.0 & bit != 0
+    }
+
+    pub fn insert(&mut self, bit: u32) {
+        self.0 |= bit;
+    }
+
+    pub fn remove(&mut self, bit: u32) {
+        self.0 &= !bit;
+    }
+
+    pub fn form_union(&mut self, bits: u32) {
+        self.0 |= bits;
+    }
+
+    pub fn form_symmetric_difference(&mut self, bit: u32) {
+        self.0 ^= bit;
+    }
+
+    pub fn union(self, bits: u32) -> TrigStatus {
+        TrigStatus(self.0 | bits)
+    }
+
+    pub fn subtracting(self, bits: u32) -> TrigStatus {
+        TrigStatus(self.0 & !bits)
+    }
+}
+
+/// The quadrant bookkeeping of an angle while it is being reduced.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Quadrant {
+    /// The result, or the first of two results, is to be negative.
+    pub negate: bool,
+    /// The second of two results is to be negative.
+    pub negate_second: bool,
+    /// The complement of the angle is in use: sine and cosine change places.
+    pub exchange: bool,
+    /// Two results are wanted, or one whose sign follows the sine and cosine.
+    /// Without it the function has a period of half a turn, like the tangent.
+    pub two_signs: bool,
+}
+
+impl Quadrant {
+    /// One quarter turn has been taken off the angle.
+    pub fn quarter_turn(&mut self) {
+        if !self.exchange {
+            self.exchange = true;
+            self.negate = !self.negate;
+        } else {
+            self.exchange = false;
+            if self.two_signs {
+                self.negate_second = !self.negate_second;
+            } else {
+                self.negate = !self.negate;
+            }
+        }
+    }
+}
+
+/// The cosine and sine of a thirteen-digit angle in radians or in degrees.
+pub fn cosine_and_sine(x: Number, degrees: bool) -> Result<(Number, Number), Failure> {
+    let mode = if degrees { AngleMode::Degrees } else { AngleMode::Radians };
+    let parts = rectangular(x, None, mode)?;
+    Ok((parts.0, parts.1))
+}
+
+/// The magnitude of an angle, given as a mantissa and an exponent in the unit of
+/// `mode`, reduced to between 0 and π/4 radians. It is taken modulo a full turn,
+/// exactly, a digit at a time; then quarter turns are taken off, each one noted
+/// in `quadrant`; and above an eighth of a turn the complement is used.
+fn reduced_angle(mantissa: u64, exponent: i32, mode: AngleMode, quadrant: &mut Quadrant) -> Result<Number, Failure> {
+    let mut a = mantissa;
+    let mut e = exponent;
+    let (full, quarter, eighth): (u64, u64, u64);
+    let turns: i32;
+    let radians = mode == AngleMode::Radians;
+    if radians {
+        (full, quarter, eighth) = (TWO_PI, HALF_PI, QUARTER_PI);
+        turns = if e >= 0 { e + 1 } else { 0 };
+    } else {
+        // Grads become degrees by taking off a tenth.
+        if mode == AngleMode::Grads {
+            a -= a / 10;
+        }
+        // The mantissa of 360 is 3.6 here; the reduced angle is degrees / 100.
+        (full, quarter, eighth) = (3_600_000_000_000, 9_000_000_000_000, 4_500_000_000_000);
+        if e >= 2 {
+            turns = e - 1;
+        } else if e == 1 {
+            a /= 10;
+            turns = 1;
+        } else {
+            turns = 0;
+            e -= 2;
+        }
+    }
+    let fold: bool;
+    if turns > 0 {
+        for _ in 0..turns {
+            a %= full;
+            a *= 10;
+        }
+        if radians {
+            a /= 10;
+        }
+        while a >= quarter {
+            a -= quarter;
+            quadrant.quarter_turn();
+        }
+        if radians {
+            a *= 10;
+        }
+        e = -1;
+        fold = true;
+    } else {
+        fold = radians && e == -1;
+    }
+    // Above an eighth of a turn the complement is used and the parts change places.
+    if fold && a >= eighth {
+        a = 2 * eighth - a;
+        quadrant.exchange = !quadrant.exchange;
+    }
+    let mut theta = Number::normalized(false, a, e);
+    if !radians {
+        theta = Number::multiply(Number::divide(theta, Number::NINE)?, half_pi_number());
+    }
+    Ok(theta)
+}
+
+/// r cos(angle) and r sin(angle) to thirteen digits; r is left out when `radius`
+/// is None. The angle is reduced to an eighth of a turn, noting the quadrant, and
+/// the two parts are made from the tangent t of what is left, as r / sqrt(1 + t²)
+/// and t times that.
+pub fn rectangular(
+    angle: Number,
+    radius: Option<Number>,
+    mode: AngleMode,
+) -> Result<(Number, Number), Failure> {
+    let mut quadrant = Quadrant { negate_second: angle.negative, ..Default::default() };
+    let theta = reduced_angle(angle.mantissa, angle.exponent, mode, &mut quadrant)?;
+    let tangent = reduced_tangent(theta)?;
+    // A tangent below the range of the machine counts as zero under the root.
+    let squared = if tangent.exponent < -99 {
+        Number::ZERO
+    } else {
+        Number::multiply(tangent, tangent)
+    };
+    let secant = square_root(Number::add(squared, Number::ONE))?;
+    let mut first = Number::divide(radius.unwrap_or(Number::ONE), secant)?;
+    let mut second = Number::multiply(first, tangent);
+    if quadrant.exchange {
+        std::mem::swap(&mut first, &mut second);
+    }
+    if quadrant.negate_second {
+        second = second.sign_flipped();
+    }
+    if quadrant.negate {
+        first = first.sign_flipped();
+    }
+    Ok((first, second))
+}
+
+/// The two parts of the vector whose slope is the tangent of a reduced angle
+/// with mantissa `mantissa` and exponent `exponent`, which is from -7 to -1. The
+/// angle is split into counts of atan(10^-j) and a remainder, and a vector is
+/// turned back through those angles with shifts and adds. The tangent is then
+/// `sine` / `cosine` × 10^-j, where `cosine` already has the 1 taken off that the
+/// firmware removes from its top digit.
+fn tangent_parts(mantissa: u64, exponent: i32) -> (u64, u64, i32) {
+    let mut a = mantissa;
+    // Pseudo-division by atan(10^-j).
+    let mut first: i32;
+    if exponent == -1 {
+        first = 1;
+        a *= 10;
+    } else {
+        first = -exponent - 1;
+    }
+    let mut counts = [0i32; 7];
+    while first < 7 {
+        while a >= ARC_TANGENT_OF_POWERS[first as usize] {
+            a -= ARC_TANGENT_OF_POWERS[first as usize];
+            counts[first as usize] += 1;
+        }
+        a *= 10;
+        first += 1;
+    }
+    // Pseudo-multiplication: xx is the sine part times 10^j, yy the cosine part.
+    let mut xx = a / 100;
+    let mut yy = TEN_TO_12;
+    let mut j = 6i32;
+    loop {
+        while counts[j as usize] > 0 {
+            counts[j as usize] -= 1;
+            let new_yy = Number::subtract_in14_digits(yy, xx / Number::powers_of_ten()[2 * j as usize]);
+            xx = xx + yy;
+            yy = new_yy;
+        }
+        if counts[..j as usize].iter().all(|&c| c == 0) {
+            break;
+        }
+        j -= 1;
+        xx /= 10;
+    }
+    (xx, Number::subtract_in14_digits(yy, 1), j)
+}
+
+/// The tangent of a reduced angle, from 0 to π/4, to thirteen digits. A very
+/// small angle is its own tangent.
+pub fn reduced_tangent(theta: Number) -> Result<Number, Failure> {
+    let e = theta.exponent;
+    if theta.mantissa == 0 || e <= -8 || e >= 0 {
+        return Ok(theta);
+    }
+    let (mut xx, divisor, j) = tangent_parts(theta.mantissa, e);
+    if divisor < 1000 {
+        return Err(Failure::IMPROPER_OPERATION);
+    }
+    let mut exponent = -j;
+    if xx < divisor {
+        xx *= 10;
+        exponent -= 1;
+    }
+    Ok(Number::new(false, Number::quotient_digits(xx, divisor), exponent))
+}
+
+/// What the cotangent of a zero angle comes to: a number past the range of the machine.
+pub fn infinite_tangent() -> Number {
+    Number::new(false, 9_999_999_999_100, 100)
+}
+
+/// The cotangent of a reduced angle, from 0 to π/4. A very small angle gives its
+/// reciprocal, and a zero angle a number past the range of the machine.
+pub fn reduced_cotangent(theta: Number) -> Result<Number, Failure> {
+    if theta.mantissa == 0 {
+        return Ok(infinite_tangent());
+    }
+    if theta.exponent <= -8 {
+        return Number::divide(Number::ONE, theta);
+    }
+    let (divisor, mut dividend, mut exponent) = tangent_parts(theta.mantissa, theta.exponent);
+    if divisor / 1000 == 0 {
+        return Ok(infinite_tangent());
+    }
+    if dividend < divisor {
+        dividend *= 10;
+        exponent -= 1;
+    }
+    let quotient = (dividend as u128) * (TEN_TO_12 as u128) / (divisor as u128);
+    Ok(Number::new(false, quotient.min(u64::MAX as u128) as u64, exponent))
+}
+/// The arc tangent as the argument of a complex number needs it. `ratio` is
+/// |im / re|; the result is negative with `negate`, and `add_quarter_turn` and
+/// `complement` are both set when the real part is negative.
+pub fn arc_tangent_simple(
+    ratio: Number,
+    negate: bool,
+    add_quarter_turn: bool,
+    complement: bool,
+    degrees: bool,
+) -> Result<Number, Failure> {
+    let mut status = if degrees {
+        TrigStatus::default()
+    } else {
+        TrigStatus::from_mode(AngleMode::Radians)
+    };
+    if negate {
+        status.insert(TrigStatus::NEGATE);
+    }
+    if add_quarter_turn {
+        status.insert(TrigStatus::ADD_QUARTER_TURN);
+    }
+    if complement {
+        status.insert(TrigStatus::COMPLEMENT);
+    }
+    arc_tangent(ratio, status)
+}
+
+/// The arc tangent, or with `arc_sine` the arc sine, of the magnitude of a
+/// thirteen-digit number, in the unit and with the fix-ups the status bits ask
+/// for. `sign_in_c` is the sign of the argument as the caller left it, for the entry
+/// point that sets the fix-up bits from it.
+///
+/// An argument above 1 is replaced by its reciprocal and the result taken from a
+/// quarter turn. A vector is turned toward the axis through atan(10^-j), counting
+/// the turns, and the angle is the sum of those angles and of what is left.
+pub fn arc_tangent(t: Number, status: TrigStatus) -> Result<Number, Failure> {
+    arc_tangent_with_sign(t, status, false)
+}
+
+pub fn arc_tangent_with_sign(t: Number, status: TrigStatus, sign_in_c: bool) -> Result<Number, Failure> {
+    let mut status = status;
+    if sign_in_c {
+        status.insert(TrigStatus::NEGATE);
+        if status.contains(TrigStatus::BIT13) && status.contains(TrigStatus::COMPLEMENT) {
+            status.remove(TrigStatus::COMPLEMENT);
+            status.remove(TrigStatus::NEGATE);
+            status.insert(TrigStatus::ADD_QUARTER_TURN);
+        }
+    }
+    let mut a = t.mantissa;
+    let mut e = t.exponent;
+    let mut theta: Option<Number> = None;
+    if a == 0 {
+        theta = Some(Number::ZERO);
+    } else if e < 0 {
+        if status.contains(TrigStatus::ARC_SINE) {
+            // asin x = atan(x / sqrt((1 - x)(1 + x))).
+            let product = Number::multiply(
+                Number::add(t, Number::MINUS_ONE),
+                Number::add(t, Number::ONE),
+            );
+            let mut ratio = Number::divide(t.magnitude(), square_root(product.magnitude())?)?;
+            if ratio.exponent >= 0 {
+                ratio = Number::divide(Number::ONE, ratio)?;
+                status.form_symmetric_difference(TrigStatus::COMPLEMENT);
+                if ratio.exponent == 0 {
+                    theta = Some(Number::new(false, QUARTER_PI, -1));
+                }
+            }
+            (a, e) = (ratio.mantissa, ratio.exponent);
+        }
+    } else if e == 0 && a == TEN_TO_12 {
+        if status.contains(TrigStatus::ARC_SINE) {
+            status.form_symmetric_difference(TrigStatus::COMPLEMENT);
+            theta = Some(Number::ZERO);
+        } else {
+            theta = Some(Number::new(false, QUARTER_PI, -1));
+        }
+    } else {
+        if status.contains(TrigStatus::ARC_SINE) {
+            return Err(Failure::IMPROPER_OPERATION);
+        }
+        // atan x = π/2 - atan(1/x).
+        let reciprocal = Number::divide(Number::ONE, Number::new(t.negative, a, e))?;
+        status.form_symmetric_difference(TrigStatus::COMPLEMENT);
+        if reciprocal.exponent == 0 {
+            theta = Some(Number::new(false, QUARTER_PI, -1));
+        }
+        (a, e) = (reciprocal.mantissa, reciprocal.exponent);
+    }
+    let mut result: Number;
+    if let Some(theta) = theta {
+        result = theta;
+    } else if e <= -7 {
+        // A very small number is its own arc tangent.
+        result = Number::new(t.negative, a, e);
+    } else {
+        // Vectoring: yy is the sine part times 10^i, xc the cosine part.
+        let mut counts = [0u64; 7];
+        let mut yy = a;
+        let mut xc = TEN_TO_12;
+        let mut i = -e;
+        while i < 7 {
+            while yy >= xc {
+                let new_xc = xc + yy / Number::powers_of_ten()[2 * i as usize];
+                yy = yy - xc;
+                xc = new_xc;
+                counts[i as usize] += 1;
+            }
+            yy *= 10;
+            i += 1;
+        }
+        let mut sum = Number::quotient_digits(yy, xc);
+        i = 6;
+        loop {
+            sum = (sum + counts[i as usize] * ARC_TANGENT_OF_POWERS[i as usize]) / 10;
+            counts[i as usize] = 0;
+            if counts.iter().all(|&c| c == 0) {
+                break;
+            }
+            i -= 1;
+        }
+        result = Number::normalized(false, sum, -i);
+    }
+    if status.contains(TrigStatus::COMPLEMENT) {
+        result = Number::add(result.sign_flipped(), half_pi_number());
+    }
+    if status.contains(TrigStatus::ADD_QUARTER_TURN) {
+        result = Number::add(result, half_pi_number());
+    }
+    if !status.contains(TrigStatus::RADIANS) {
+        // A quarter turn is 100 grads, and nine tenths of that in degrees.
+        result = Number::divide(
+            Number::new(result.negative, result.mantissa, result.exponent + 2),
+            half_pi_number(),
+        )?;
+        if !status.contains(TrigStatus::GRADS) {
+            result = Number::multiply(result, Number::NINE);
+        }
+    }
+    if status.contains(TrigStatus::NEGATE) {
+        result.negative = true;
+    }
+    Ok(result)
+}
+
+/// The angle of x + iy, for thirteen-digit parts, in the unit the status bits give.
+pub fn argument(x: Number, y: Number, status: TrigStatus) -> Result<Number, Failure> {
+    let mut status = status.subtracting(
+        TrigStatus::NEGATE | TrigStatus::ADD_QUARTER_TURN | TrigStatus::COMPLEMENT,
+    );
+    if x.mantissa < 1000 {
+        if y.mantissa < 1000 {
+            return Ok(Number::ZERO);
+        }
+        if status.contains(TrigStatus::RADIANS) {
+            return Ok(Number::new(y.negative, HALF_PI, 0));
+        }
+        if status.contains(TrigStatus::GRADS) {
+            return Ok(Number::new(y.negative, TEN_TO_12, 2));
+        }
+        return Ok(Number::NINETY.with_sign(y.negative));
+    }
+    if x.negative {
+        status.form_union(TrigStatus::ADD_QUARTER_TURN | TrigStatus::COMPLEMENT);
+    }
+    let ratio = Number::divide(y, x.magnitude())?;
+    if ratio.negative {
+        status.insert(TrigStatus::NEGATE);
+    }
+    status.insert(TrigStatus::BIT13);
+    arc_tangent(ratio, status)
+}
+
+/// Both parts are range-checked, and either overflowing sets the flag.
+pub fn complex_result(re: Number, im: Number) -> ComplexResult {
+    let mut overflow = false;
+    let imaginary = im.range_checked(&mut overflow);
+    let real = re.range_checked(&mut overflow);
+    ComplexResult {
+        re: real.decimal_float(),
+        im: imaginary.decimal_float(),
+        overflow,
+        error: None,
+    }
+}
+
+/// (u + iv)(a + ib) with thirteen-digit parts.
+pub fn complex_product(u: Number, v: Number, a: Number, b: Number) -> (Number, Number) {
+    let re = Number::add(Number::multiply(u, a), Number::multiply(v, b.sign_flipped()));
+    let im = Number::add(Number::multiply(u, b), Number::multiply(v, a));
+    (re, im)
+}
+
+/// a² + b², with the square of b the first operand of the addition.
+pub fn sum_of_squares(a: Number, b: Number) -> Number {
+    Number::add(Number::multiply(b, b), Number::multiply(a, a))
+}
+
+/// sqrt(a² + b²) to thirteen digits.
+pub fn modulus(a: Number, b: Number) -> Result<Number, Failure> {
+    square_root(sum_of_squares(a, b))
+}
+
+/// ln|z| and arg z to thirteen digits for a ten-digit z = re + i im. Below 0.7 in
+/// the real part it is half the logarithm of re² + im²; otherwise half of
+/// ln(1 + u) with u = (re + 1)(re - 1) + im², which keeps its accuracy near 1.
+pub fn log_modulus_and_argument(
+    re: Number,
+    im: Number,
+    status: TrigStatus,
+) -> Result<(Number, Number), Failure> {
+    let threshold = Number::new(true, 6_999_999_999_000, -1);
+    let log_of_square: Number;
+    if Number::add(threshold, re.magnitude()).negative {
+        log_of_square = natural_log(sum_of_squares(im, re))?;
+    } else {
+        let u = Number::add(
+            Number::multiply(Number::add(re, Number::ONE), Number::add(re, Number::MINUS_ONE)),
+            Number::multiply(im, im),
+        );
+        log_of_square = natural_log_one_plus(u)?;
+    }
+    let angle = argument(re, im, status)?;
+    Ok((Number::multiply(log_of_square, Number::HALF), angle))
+}

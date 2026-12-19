@@ -13,6 +13,7 @@
 pub mod calculator;
 pub mod dd;
 pub mod decimal;
+pub mod firmware;
 pub mod op;
 
 pub use calculator::{Key, Lcd, LcdCell};
