@@ -168,7 +168,7 @@ impl Calculator {
 
     /// A line as Program mode shows it: its number, a dash and its keycodes.
     pub fn line_cells(&self, line: usize) -> Vec<LcdCell> {
-        let mut cells = vec![LcdCell::default(); Lcd::CELL_COUNT];
+        let mut cells = vec![LcdCell::BLANK; Lcd::CELL_COUNT];
         let prefix = format!("{}-", DecimalFloat::padded(line as u64, 2));
         for (index, character) in prefix.chars().enumerate() {
             cells[index + 1].char = character;
