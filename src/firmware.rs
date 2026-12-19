@@ -2362,4 +2362,231 @@ mod tests {
         assert_eq!(q.mantissa, 3_500_000_000_000);
         assert_eq!(q.exponent, 0);
     }
+
+    fn ext(n: i64) -> Extended {
+        Extended::from_decimal(DecimalFloat::from(n))
+    }
+
+    #[test]
+    fn extended_add() {
+        let sum = ext(2) + ext(3);
+        assert_eq!(sum.mantissa, 5_000_000_000_000);
+        assert_eq!(sum.exponent, 0);
+    }
+
+    #[test]
+    fn extended_mul() {
+        let product = ext(2) * ext(3);
+        assert_eq!(product.mantissa, 6_000_000_000_000);
+        assert_eq!(product.exponent, 0);
+    }
+
+    #[test]
+    fn extended_divide() {
+        let q = ext(7) / ext(2);
+        // 3.5
+        assert_eq!(q.mantissa, 3_500_000_000_000);
+        assert_eq!(q.exponent, 0);
+    }
+
+    #[test]
+    fn extended_square_root() {
+        let root = ext(4).square_root();
+        assert_eq!(root.mantissa, 2_000_000_000_000);
+        assert_eq!(root.exponent, 0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Extended: the thirteen-digit number the statistical sums are kept in. It has the
+// same shape as Number but its own arithmetic: division is an exact integer
+// quotient and the square root starts from a floating-point estimate, so the two
+// types are kept apart. (Port of Extended.swift.)
+// ---------------------------------------------------------------------------
+
+const EXT_LOW: u64 = 1_000_000_000_000;
+const EXT_HIGH: u64 = 10_000_000_000_000;
+
+/// A number as the HP-12C holds it part-way through a calculation: thirteen digits,
+/// with whatever falls off the end dropped, not rounded. Answers are rounded to ten
+/// digits only when they are stored.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extended {
+    pub negative: bool,
+    /// Zero, or thirteen digits in 1_000_000_000_000...9_999_999_999_999.
+    pub mantissa: u64,
+    /// Power of ten of the leading mantissa digit.
+    pub exponent: i32,
+}
+
+impl Extended {
+    pub const ZERO: Extended = Extended { negative: false, mantissa: 0, exponent: 0 };
+
+    pub const fn new(negative: bool, mantissa: u64, exponent: i32) -> Extended {
+        Extended { negative, mantissa, exponent }
+    }
+
+    /// A ten-digit number, exactly.
+    pub fn from_decimal(value: DecimalFloat) -> Extended {
+        Extended {
+            negative: value.negative,
+            mantissa: value.mantissa * 1000,
+            exponent: value.exponent,
+        }
+    }
+
+    pub fn is_zero(self) -> bool {
+        self.mantissa == 0
+    }
+
+    /// The number with the opposite sign. Zero stays a plain zero.
+    pub fn negated(self) -> Extended {
+        if self.is_zero() {
+            self
+        } else {
+            Extended::new(!self.negative, self.mantissa, self.exponent)
+        }
+    }
+
+    /// Rounded to the ten digits of a stored number.
+    pub fn rounded(self) -> DecimalFloat {
+        DecimalFloat::make(self.negative, self.mantissa as u128, self.exponent - 12).0
+    }
+
+    /// Rounded to ten digits but kept as it is otherwise, with no limit on its size.
+    pub fn rounded_to_ten(self) -> Extended {
+        let mut mantissa = (self.mantissa + 500) / 1000 * 1000;
+        let mut exponent = self.exponent;
+        if mantissa >= EXT_HIGH {
+            mantissa /= 10;
+            exponent += 1;
+        }
+        Extended::new(self.negative, mantissa, exponent)
+    }
+
+    /// Rounded to ten digits, with whether that overflowed.
+    pub fn result(self) -> (DecimalFloat, bool) {
+        DecimalFloat::make(self.negative, self.mantissa as u128, self.exponent - 12)
+    }
+
+    /// The square root, to thirteen digits. The number must not be negative.
+    pub fn square_root(self) -> Extended {
+        if self.is_zero() {
+            return Extended::ZERO;
+        }
+        let even = self.exponent % 2 == 0;
+        let radicand = (self.mantissa as u128) * DecimalFloat::pow10(if even { 12 } else { 13 });
+        let mut root = (radicand as f64).sqrt() as u128;
+        while root * root > radicand {
+            root -= 1;
+        }
+        while (root + 1) * (root + 1) <= radicand {
+            root += 1;
+        }
+        Extended::new(false, root as u64, (self.exponent - if even { 0 } else { 1 }) / 2)
+    }
+}
+
+impl std::ops::Add for Extended {
+    type Output = Extended;
+    fn add(self, other: Self) -> Extended {
+        if self.is_zero() {
+            return other;
+        }
+        if other.is_zero() {
+            return self;
+        }
+        let a_is_larger = if self.exponent != other.exponent {
+            self.exponent > other.exponent
+        } else {
+            self.mantissa >= other.mantissa
+        };
+        let (large, small) = if a_is_larger { (self, other) } else { (other, self) };
+        let shift = large.exponent - small.exponent;
+        let mut result = Extended::new(large.negative, 0, large.exponent);
+        if large.negative == small.negative {
+            // The smaller number is shifted down to line up, losing digits.
+            result.mantissa =
+                large.mantissa + if shift < 13 { small.mantissa / DecimalFloat::pow10(shift) as u64 } else { 0 };
+        } else if shift == 0 {
+            result.mantissa = large.mantissa - small.mantissa;
+        } else {
+            // The larger number gains a fourteenth digit, and the smaller one is rounded
+            // away from zero as it is shifted down.
+            let divisor = DecimalFloat::pow10((shift - 1).min(13)) as u64;
+            let taken = if shift - 1 < 13 { (small.mantissa + divisor - 1) / divisor } else { 0 };
+            result.mantissa = large.mantissa * 10 - taken;
+            result.exponent -= 1;
+        }
+        if result.mantissa == 0 {
+            return Extended::ZERO;
+        }
+        while result.mantissa >= EXT_HIGH {
+            result.mantissa /= 10;
+            result.exponent += 1;
+        }
+        while result.mantissa < EXT_LOW {
+            result.mantissa *= 10;
+            result.exponent -= 1;
+        }
+        result
+    }
+}
+
+impl std::ops::Sub for Extended {
+    type Output = Extended;
+    fn sub(self, other: Self) -> Extended {
+        self + other.negated()
+    }
+}
+
+impl std::ops::Mul for Extended {
+    type Output = Extended;
+    fn mul(self, other: Self) -> Extended {
+        if self.is_zero() || other.is_zero() {
+            return Extended::ZERO;
+        }
+        let mut result = Extended::new(
+            self.negative != other.negative,
+            0,
+            self.exponent + other.exponent,
+        );
+        // The machine multiplies one digit of `other` at a time, from the last, dropping
+        // a digit of the running total at every step, so the last digit can depend on
+        // the order.
+        let mut total: u64 = 0;
+        let mut multiplier = other.mantissa;
+        for _ in 0..13 {
+            total = total / 10 + self.mantissa * (multiplier % 10);
+            multiplier /= 10;
+        }
+        if total >= EXT_HIGH {
+            total /= 10;
+            result.exponent += 1;
+        }
+        result.mantissa = total;
+        result
+    }
+}
+
+impl std::ops::Div for Extended {
+    type Output = Extended;
+    fn div(self, other: Self) -> Extended {
+        if self.is_zero() {
+            return Extended::ZERO;
+        }
+        let mut result = Extended::new(
+            self.negative != other.negative,
+            0,
+            self.exponent - other.exponent,
+        );
+        let quotient = (self.mantissa as u128) * DecimalFloat::pow10(13) / (other.mantissa as u128);
+        if quotient >= EXT_HIGH as u128 {
+            result.mantissa = (quotient / 10) as u64;
+        } else {
+            result.mantissa = quotient as u64;
+            result.exponent -= 1;
+        }
+        result
+    }
 }
