@@ -1,0 +1,12 @@
+[package]
+name = "sn12c"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Linux recreation of the HP-12C financial calculator (Rust port of SN12C)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+lto = true

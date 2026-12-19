@@ -1,0 +1,5 @@
+# Original macOS/SwiftUI source kept for reference only — never commit it.
+/SN12C/
+
+# Rust build artifacts
+/target
