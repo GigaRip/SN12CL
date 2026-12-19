@@ -2031,3 +2031,92 @@ pub fn real_to_hms(x: DecimalFloat) -> RealResult {
 pub fn real_to_hours(x: DecimalFloat) -> RealResult {
     real(x, |x| Ok(to_decimal_hours(x)))
 }
+
+/// Zero or below 10^-7 in magnitude, where the hyperbolic functions are x or 1.
+fn is_tiny_for_hyperbolic(x: Number) -> bool {
+    x.mantissa == 0 || x.exponent < -7
+}
+
+/// sinh|x|, or with `tangent` tanh|x|, to thirteen digits. With w = e^|x| - 1 kept
+/// accurate for a small x, e^x - e^-x is w + w / e^x.
+fn hyperbolic_sine(x: Number, tangent: bool) -> Result<Number, Failure> {
+    let (power, power_minus_one) = exponential_and_minus_one(x.magnitude())?;
+    let difference = Number::add(power_minus_one, Number::divide_raw(power_minus_one, power)?);
+    if !tangent {
+        return Ok(Number::multiply(difference, Number::HALF));
+    }
+    Ok(Number::divide(difference, Number::add(power, Number::divide(Number::ONE, power)?))?)
+}
+
+pub fn real_sinh(x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        if is_tiny_for_hyperbolic(x) {
+            return Ok(x);
+        }
+        Ok(hyperbolic_sine(x, false)?.rounded_to_ten().with_sign(x.negative))
+    })
+}
+
+pub fn real_tanh(x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        if is_tiny_for_hyperbolic(x) {
+            return Ok(x);
+        }
+        Ok(hyperbolic_sine(x, true)?.rounded_to_ten().with_sign(x.negative))
+    })
+}
+
+/// cosh x, as (e^|x| + 1 / e^|x|) / 2.
+pub fn real_cosh(x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        if is_tiny_for_hyperbolic(x) {
+            return Ok(Number::ONE);
+        }
+        let power = exponential(x.magnitude())?;
+        Ok(Number::multiply(
+            Number::add(power, Number::divide(Number::ONE, power)?),
+            Number::HALF,
+        ))
+    })
+}
+
+/// asinh x, as ln(1 + |x| + x² / (1 + sqrt(1 + x²))).
+pub fn real_asinh(x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        if is_tiny_for_hyperbolic(x) {
+            return Ok(x);
+        }
+        let square = Number::multiply(x, x);
+        let y = Number::divide(
+            square,
+            Number::add(square_root(Number::add(square, Number::ONE))?, Number::ONE),
+        )?;
+        Ok(natural_log_one_plus(Number::add(y, x.magnitude()))?.rounded_to_ten().with_sign(x.negative))
+    })
+}
+
+/// acosh x, as ln(1 + (x - 1) + sqrt((x - 1)(x + 1))). Below 1 is Error 0.
+pub fn real_acosh(x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        let less = Number::add(x, Number::MINUS_ONE);
+        let root = square_root(Number::multiply(less, Number::add(Number::ONE, x)))?;
+        Ok(natural_log_one_plus(Number::add(less, root))?)
+    })
+}
+
+/// atanh x, as ln(1 + 2|x| / (1 - |x|)) / 2. At ±1 it overflows, and beyond is Error 0.
+pub fn real_atanh(x: DecimalFloat) -> RealResult {
+    real(x, |x| {
+        if is_tiny_for_hyperbolic(x) {
+            return Ok(x);
+        }
+        if x.mantissa == TEN_TO_12 && x.exponent == 0 {
+            return Ok(Number::new(x.negative, 9_999_999_999_000, 100));
+        }
+        let twice = Number::add(x, x).magnitude();
+        let ratio = Number::divide(twice, Number::add(Number::ONE, x.magnitude().negated()))?;
+        Ok(Number::multiply(natural_log_one_plus(ratio)?, Number::HALF)
+            .rounded_to_ten()
+            .with_sign(x.negative))
+    })
+}
