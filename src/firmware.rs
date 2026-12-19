@@ -1136,8 +1136,9 @@ pub fn arc_tangent_with_sign(t: Number, status: TrigStatus, sign_in_c: bool) -> 
     if let Some(theta) = theta {
         result = theta;
     } else if e <= -7 {
-        // A very small number is its own arc tangent.
-        result = Number::new(t.negative, a, e);
+        // A very small number is its own arc tangent. The sign is not carried from the
+        // argument here; the final NEGATE bit restores it when the caller wants it.
+        result = Number::new(false, a, e);
     } else {
         // Vectoring: yy is the sine part times 10^i, xc the cosine part.
         let mut counts = [0u64; 7];
@@ -1857,4 +1858,108 @@ pub fn real_percent_change(y: DecimalFloat, x: DecimalFloat) -> RealResult {
         let y = Number::from_decimal(&y);
         Ok(Number::divide(Number::add(x, y.negated()), y.scaled(-2))?)
     })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Circular {
+    Sine,
+    Cosine,
+    Tangent,
+}
+
+/// The sine, cosine or tangent of a ten-digit angle, to thirteen digits. The angle
+/// is reduced to an eighth of a turn; its tangent or cotangent t, whichever the
+/// quadrant calls for, is the answer for the tangent, and 1 / sqrt(1 + t²) for the
+/// sine and cosine.
+fn circular(x: Number, mode: AngleMode, function: Circular) -> Result<Number, Failure> {
+    let mut quadrant = Quadrant {
+        exchange: function == Circular::Sine,
+        two_signs: function != Circular::Tangent,
+        ..Default::default()
+    };
+    if x.negative {
+        quadrant.negate_second = true;
+        if function != Circular::Cosine {
+            quadrant.negate = true;
+        }
+    }
+    let theta = reduced_angle(x.mantissa, x.exponent, mode, &mut quadrant)?;
+    let mut t = if quadrant.exchange {
+        reduced_cotangent(theta)?
+    } else {
+        reduced_tangent(theta)?
+    };
+    if function == Circular::Tangent {
+        // The tangent of a quarter turn is left positive, to overflow.
+        if t == infinite_tangent() {
+            return Ok(t);
+        }
+    } else {
+        let hyp = hypotenuse_with_one(if t.mantissa == 0 { Number::ZERO } else { t })?;
+        t = Number::divide(Number::ONE, hyp)?;
+    }
+    Ok(if quadrant.negate { t.negated() } else { t })
+}
+
+pub fn real_sin(x: DecimalFloat, mode: AngleMode) -> RealResult {
+    real(x, |x| circular(x, mode, Circular::Sine))
+}
+
+pub fn real_cos(x: DecimalFloat, mode: AngleMode) -> RealResult {
+    real(x, |x| circular(x, mode, Circular::Cosine))
+}
+
+pub fn real_tan(x: DecimalFloat, mode: AngleMode) -> RealResult {
+    real(x, |x| circular(x, mode, Circular::Tangent))
+}
+
+/// The arc sine. Above 1 in magnitude is Error 0.
+pub fn real_asin(x: DecimalFloat, mode: AngleMode) -> RealResult {
+    real(x, |x| {
+        let status = TrigStatus::from_mode(mode).union(TrigStatus::ARC_SINE | TrigStatus::BIT13);
+        arc_tangent_with_sign(x, status, x.negative)
+    })
+}
+
+/// The arc cosine. Above 1 in magnitude is Error 0.
+pub fn real_acos(x: DecimalFloat, mode: AngleMode) -> RealResult {
+    real(x, |x| {
+        let status = TrigStatus::from_mode(mode)
+            .union(TrigStatus::ARC_SINE | TrigStatus::BIT13 | TrigStatus::COMPLEMENT);
+        arc_tangent_with_sign(x, status, x.negative)
+    })
+}
+
+pub fn real_atan(x: DecimalFloat, mode: AngleMode) -> RealResult {
+    real(x, |x| {
+        let status = TrigStatus::from_mode(mode);
+        arc_tangent_with_sign(x, status, x.negative)
+    })
+}
+
+/// To polar form: the magnitude of x + iy goes to X and its angle to Y.
+pub fn real_to_polar(x: DecimalFloat, y: DecimalFloat, mode: AngleMode) -> RealResult {
+    real_pair(x, |x| {
+        let y = Number::from_decimal(&y);
+        Ok((modulus(x, y)?, argument(x, y, TrigStatus::from_mode(mode))?))
+    })
+}
+
+/// To rectangular form: `x` is the magnitude and `y` the angle; r cos goes to X
+/// and r sin to Y.
+pub fn real_to_rectangular(x: DecimalFloat, y: DecimalFloat, mode: AngleMode) -> RealResult {
+    real_pair(x, |radius| {
+        let parts = rectangular(Number::from_decimal(&y), Some(radius), mode)?;
+        Ok(parts)
+    })
+}
+
+/// Degrees to radians: x times π/2, over 90.
+pub fn real_to_radians(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(Number::divide(Number::multiply(half_pi_number(), x), Number::NINETY)?))
+}
+
+/// Radians to degrees: x times 90, over π/2.
+pub fn real_to_degrees(x: DecimalFloat) -> RealResult {
+    real(x, |x| Ok(Number::divide(Number::multiply(x, Number::NINETY), half_pi_number())?))
 }
