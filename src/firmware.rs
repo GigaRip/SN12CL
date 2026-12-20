@@ -929,7 +929,13 @@ pub fn rectangular(
     radius: Option<Number>,
     mode: AngleMode,
 ) -> Result<(Number, Number), Failure> {
-    let mut quadrant = Quadrant { negate_second: angle.negative, ..Default::default() };
+    // The two parts are the cosine and the sine, which follow the angle through a
+    // full turn, so the quadrant bookkeeping is the two-sign one.
+    let mut quadrant = Quadrant {
+        negate_second: angle.negative,
+        two_signs: true,
+        ..Default::default()
+    };
     let theta = reduced_angle(angle.mantissa, angle.exponent, mode, &mut quadrant)?;
     let tangent = reduced_tangent(theta)?;
     // A tangent below the range of the machine counts as zero under the root.
