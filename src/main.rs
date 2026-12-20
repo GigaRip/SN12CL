@@ -46,7 +46,6 @@ struct App {
     showing_back: bool,
     /// The key the pointer is holding, so its up can be reported once.
     captured_key: Option<Key>,
-    prev_pointer_down: bool,
 }
 
 impl App {
@@ -55,42 +54,61 @@ impl App {
             model: Model::load(),
             showing_back: false,
             captured_key: None,
-            prev_pointer_down: false,
         }
     }
 
-    /// The pointer over the face: a key goes down under it and up when it leaves.
+    /// The pointer: a key goes down under it and up when the button is released. Presses
+    /// and releases are taken from the frame's events in order, so a quick tap whose
+    /// press and release arrive in the same frame still reaches the calculator.
     fn handle_pointer(&mut self, ctx: &Context, layout: &Layout) {
-        let down = ctx.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
-        let pos = ctx.input(|i| i.pointer.latest_pos());
-        let just_down = down && !self.prev_pointer_down;
-        self.prev_pointer_down = down;
-
-        if just_down {
-            if let Some(pos) = pos {
-                if layout.badge.contains(pos) {
+        let events = ctx.input(|i| i.events.clone());
+        for event in events {
+            let egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            if pressed {
+                if self.showing_back {
+                    // Any press turns it face up again.
+                    self.showing_back = false;
+                } else if layout.badge.contains(pos) {
                     // The badge turns the calculator over.
                     self.showing_back = true;
-                    return;
-                }
-                if let Some(spec) = layout.key_at(pos) {
+                } else if let Some(spec) = layout.key_at(pos) {
                     self.captured_key = Some(spec.key);
                     self.model.key_down(spec.key);
                 }
+            } else if self.captured_key.take().is_some() {
+                self.model.key_up();
             }
         }
+        // A release that never arrived (the pointer left the window, say) still lets go.
+        let down = ctx.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
         if !down && self.captured_key.take().is_some() {
             self.model.key_up();
         }
     }
 
     /// The Mac's keyboard, mapped to the calculator's keys after CalculatorView.shortcut.
+    /// Down and up are reported separately so a key can be held; the system's own key
+    /// repeat is left out, as in the Swift app.
     fn handle_keyboard(&mut self, ctx: &Context) {
         let events = ctx.input(|i| i.events.clone());
+        // Whether the last key reported going down was a repeat. egui-winit sends a
+        // key's Text right after its Key event, and only the Key event says it repeats.
+        let mut repeating = false;
         for event in events {
             match event {
                 // Typed characters, pressed a moment at a time.
                 egui::Event::Text(text) => {
+                    if repeating {
+                        continue;
+                    }
                     for c in text.chars() {
                         if let Some(key) = text_shortcut(c) {
                             self.model.press(key);
@@ -98,7 +116,18 @@ impl App {
                     }
                 }
                 // The control keys, reported going down and coming up.
-                egui::Event::Key { key, pressed, .. } => {
+                egui::Event::Key {
+                    key,
+                    pressed,
+                    repeat,
+                    ..
+                } => {
+                    if pressed {
+                        repeating = repeat;
+                    }
+                    if repeat {
+                        continue;
+                    }
                     match key {
                         egui::Key::Enter => {
                             if pressed {
@@ -136,19 +165,14 @@ impl eframe::App for App {
                 let layout = Layout::new(ui.max_rect());
                 if self.showing_back {
                     ui::back::draw(ui, layout.case);
-                    // Any press turns it face up again.
-                    let just_down = ctx.input(|i| {
-                        i.pointer.button_down(egui::PointerButton::Primary) && !self.prev_pointer_down
-                    });
-                    self.prev_pointer_down =
-                        ctx.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
-                    if just_down {
-                        self.showing_back = false;
-                    }
+                    self.handle_pointer(ctx, &layout);
                 } else {
                     front::draw(ui, &layout, &self.model, self.captured_key);
                     self.handle_pointer(ctx, &layout);
-                    self.handle_keyboard(ctx);
+                    // The pointer may have turned it over; keys only reach the face.
+                    if !self.showing_back {
+                        self.handle_keyboard(ctx);
+                    }
                 }
                 if self.model.tick() {
                     ctx.request_repaint();

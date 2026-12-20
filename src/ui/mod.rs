@@ -30,6 +30,10 @@ const HOLD_RELEASE: Duration = Duration::from_millis(1200);
 const PAUSE_DISPLAY: Duration = Duration::from_millis(1000);
 /// Program steps taken per frame while a program runs.
 const RUN_BATCH: usize = 2_000;
+/// How long SST is held in Program mode before it starts moving on by itself.
+const STEP_REPEAT_DELAY: Duration = Duration::from_millis(600);
+/// How often a held SST moves on to the next line.
+const STEP_REPEAT_INTERVAL: Duration = Duration::from_millis(150);
 
 /// Owns the calculator state, persists it (continuous memory), and handles what takes
 /// time: keys being held, the blink after an overflow, and programs running.
@@ -46,8 +50,17 @@ pub struct Model {
     blink_phase_start: Instant,
     /// When a plain press's held display should go away.
     hold_release_at: Option<Instant>,
-    /// PSE holds the display until this moment.
+    /// PSE holds the display until this moment. While it does, the program is stopped
+    /// (`running` false, `pausing` true), so the LCD shows X and any key halts it.
     pause_until: Option<Instant>,
+    /// SST held in Program mode: when it next moves on, and whether g came first (BST).
+    step_repeat: Option<StepRepeat>,
+}
+
+/// A held SST (or BST) moving on through program memory.
+struct StepRepeat {
+    next: Instant,
+    back: bool,
 }
 
 impl Model {
@@ -79,6 +92,7 @@ impl Model {
             blink_phase_start: Instant::now(),
             hold_release_at: None,
             pause_until: None,
+            step_repeat: None,
         }
     }
 
@@ -100,16 +114,29 @@ impl Model {
     /// A key goes down. Returns whether the calculator took it.
     pub fn key_down(&mut self, key: Key) -> bool {
         self.hold_release_at = None;
+        self.step_repeat = None;
+        // A key during PSE halts the program (the calculator clears `pausing`).
+        self.pause_until = None;
+        let was_back_step = self.calc.entry_keys.last() == Some(&Key::ShiftG);
         let handled = self.calc.key_down(key);
         self.save();
         self.run_phase_start = Instant::now();
         self.blink_phase_start = Instant::now();
+
+        // In Program mode SST and BST move on through memory for as long as they are held.
+        if self.calc.program_mode && key == Key::Sst {
+            self.step_repeat = Some(StepRepeat {
+                next: Instant::now() + STEP_REPEAT_DELAY,
+                back: was_back_step,
+            });
+        }
         handled
     }
 
     /// The key comes back up: held displays go away, and SST, R/S, GSB act.
     pub fn key_up(&mut self) {
         self.hold_release_at = None;
+        self.step_repeat = None;
         self.calc.key_up();
         self.save();
         self.run_phase_start = Instant::now();
@@ -122,6 +149,8 @@ impl Model {
         self.key_down(key);
         if self.calc.transient.is_some() {
             self.hold_release_at = Some(Instant::now() + HOLD_RELEASE);
+        } else {
+            self.key_up();
         }
     }
 
@@ -139,24 +168,54 @@ impl Model {
             repaint = true;
         }
 
-        if self.calc.running {
-            if self.calc.pausing {
-                // PSE: show X for about a second, then carry on.
-                if self.pause_until.is_none() {
-                    self.pause_until = Some(now + PAUSE_DISPLAY);
-                }
-                if now >= self.pause_until.take().unwrap() {
-                    self.calc.pausing = false;
-                    self.calc.running = true;
-                }
+        // A held SST keeps moving on through program memory.
+        if let Some(repeat) = &mut self.step_repeat {
+            if !self.calc.program_mode {
+                self.step_repeat = None;
             } else {
-                // Step in small batches so the display stays live and any key can stop it.
-                self.calc.run(RUN_BATCH);
-                // Flash "running" on and off.
-                let phase = (now - self.run_phase_start).as_millis() / FLASH_INTERVAL.as_millis();
-                let shown = phase.is_multiple_of(2);
-                self.running_shown = shown;
+                if now >= repeat.next {
+                    if repeat.back {
+                        self.calc.press(Key::ShiftG);
+                    }
+                    self.calc.press(Key::Sst);
+                    repeat.next = now + STEP_REPEAT_INTERVAL;
+                }
+                repaint = true;
             }
+        }
+
+        // PSE: X stays up for about a second, then the program carries on.
+        if let Some(at) = self.pause_until {
+            if !self.calc.pausing {
+                self.pause_until = None;
+            } else if now >= at {
+                self.pause_until = None;
+                self.calc.pausing = false;
+                self.calc.running = true;
+            }
+            repaint = true;
+        }
+
+        if self.calc.running {
+            // Step in small batches so the display stays live and any key can stop it,
+            // stopping at a PSE so its display can be held.
+            let mut steps = 0;
+            while self.calc.running && !self.calc.pausing && steps < RUN_BATCH {
+                self.calc.step();
+                steps += 1;
+            }
+            if self.calc.pausing {
+                // Stopped for the pause, so the LCD shows X rather than "running".
+                self.calc.running = false;
+                self.pause_until = Some(now + PAUSE_DISPLAY);
+            } else if !self.calc.running {
+                // The program has finished: keep what it left behind.
+                self.save();
+                self.blink_phase_start = now;
+            }
+            // Flash "running" on and off.
+            let phase = (now - self.run_phase_start).as_millis() / FLASH_INTERVAL.as_millis();
+            self.running_shown = phase.is_multiple_of(2);
             repaint = true;
         } else if self.calc.blinking() {
             // Toggle on and off every interval from a fixed reference.
