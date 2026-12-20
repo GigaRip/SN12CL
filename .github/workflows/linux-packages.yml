@@ -38,7 +38,7 @@ jobs:
       - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
         with:
           bundle: SN-12C.flatpak
-          manifest-path: packaging/flatpak/io.github.guirossibrum.SN12C.yml
+          manifest-path: packaging/flatpak/com.gigarip.sn12c.yml
           cache-key: flatpak-builder-${{ github.sha }}
 
   release:

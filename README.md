@@ -54,7 +54,7 @@ Notes:
 
 The calculator keeps its state between launches (continuous memory) in
 `~/.local/share/sn12c/state.json`. The Flatpak keeps it in
-`~/.var/app/io.github.guirossibrum.SN12C/data/sn12c/state.json`.
+`~/.var/app/com.gigarip.sn12c/data/sn12c/state.json`.
 
 ## Using it
 
@@ -108,13 +108,13 @@ They stop if anything fails.
 ### Changing the version
 
 Set `version` in `Cargo.toml`, add a `<release>` line to
-`packaging/linux/io.github.guirossibrum.SN12C.metainfo.xml`, commit, and tag
+`packaging/linux/com.gigarip.sn12c.metainfo.xml`, commit, and tag
 `v<version>`.
 
 ### App ID
 
 The launcher entry, icons, AppStream metadata and Flatpak use the ID
-`io.github.guirossibrum.SN12C`. The window reports it too, so docks match the
+`com.gigarip.sn12c`. The window reports it too, so docks match the
 window to its icon. To publish under another ID, rename the files in
 `packaging/linux/`, `packaging/flatpak/` and `assets/icons/`, and replace the ID
 in `Cargo.toml`, the scripts, the workflow and `with_app_id` in `src/main.rs`.

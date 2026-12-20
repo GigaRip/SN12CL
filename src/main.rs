@@ -27,7 +27,7 @@ fn main() -> eframe::Result {
             .with_resizable(false)
             .with_title("SN-12C")
             // Matches the .desktop file, so launchers and docks pair the window with it.
-            .with_app_id("io.github.guirossibrum.SN12C"),
+            .with_app_id("com.gigarip.sn12c"),
         ..Default::default()
     };
     eframe::run_native(

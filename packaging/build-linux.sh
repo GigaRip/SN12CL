@@ -10,7 +10,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-ID=io.github.guirossibrum.SN12C
+ID=com.gigarip.sn12c
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ARCH=x86_64
 DIST=dist

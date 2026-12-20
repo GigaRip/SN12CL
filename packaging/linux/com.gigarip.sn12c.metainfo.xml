@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.guirossibrum.SN12C</id>
+  <id>com.gigarip.sn12c</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
   <name>SN-12C</name>
   <summary>Recreation of the HP-12C financial calculator</summary>
-  <developer id="io.github.guirossibrum">
+  <developer id="com.gigarip">
     <name>Guilherme Rossi Brum</name>
   </developer>
   <description>
@@ -25,7 +25,7 @@
     </p>
   </description>
   <url type="homepage">https://sn12c.com</url>
-  <launchable type="desktop-id">io.github.guirossibrum.SN12C.desktop</launchable>
+  <launchable type="desktop-id">com.gigarip.sn12c.desktop</launchable>
   <provides>
     <binary>sn12c</binary>
   </provides>

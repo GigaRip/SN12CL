@@ -3,7 +3,7 @@
 # Cargo fetches the crates over the network during the build (build-args below).
 # That is fine for a bundle offered for download; a Flathub submission instead
 # vendors them with flatpak-cargo-generator and drops --share=network.
-id: io.github.guirossibrum.SN12C
+id: com.gigarip.sn12c
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk

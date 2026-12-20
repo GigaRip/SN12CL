@@ -33,14 +33,14 @@ SN-12C recreates the HP-12C financial calculator, with its keyboard, display \
 and RPN stack. Its arithmetic follows the original firmware digit for digit."""
 assets = [
     ["target/release/sn12c", "usr/bin/", "755"],
-    ["packaging/linux/io.github.guirossibrum.SN12C.desktop", "usr/share/applications/", "644"],
-    ["packaging/linux/io.github.guirossibrum.SN12C.metainfo.xml", "usr/share/metainfo/", "644"],
-    ["assets/icons/hicolor/16x16/apps/io.github.guirossibrum.SN12C.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
-    ["assets/icons/hicolor/32x32/apps/io.github.guirossibrum.SN12C.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
-    ["assets/icons/hicolor/64x64/apps/io.github.guirossibrum.SN12C.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
-    ["assets/icons/hicolor/128x128/apps/io.github.guirossibrum.SN12C.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
-    ["assets/icons/hicolor/256x256/apps/io.github.guirossibrum.SN12C.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
-    ["assets/icons/hicolor/512x512/apps/io.github.guirossibrum.SN12C.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    ["packaging/linux/com.gigarip.sn12c.desktop", "usr/share/applications/", "644"],
+    ["packaging/linux/com.gigarip.sn12c.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["assets/icons/hicolor/16x16/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
+    ["assets/icons/hicolor/32x32/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+    ["assets/icons/hicolor/64x64/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["assets/icons/hicolor/128x128/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+    ["assets/icons/hicolor/256x256/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["assets/icons/hicolor/512x512/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -49,14 +49,14 @@ license = "MIT OR Apache-2.0"
 summary = "Recreation of the HP-12C financial calculator"
 assets = [
     { source = "target/release/sn12c", dest = "/usr/bin/sn12c", mode = "755" },
-    { source = "packaging/linux/io.github.guirossibrum.SN12C.desktop", dest = "/usr/share/applications/io.github.guirossibrum.SN12C.desktop", mode = "644" },
-    { source = "packaging/linux/io.github.guirossibrum.SN12C.metainfo.xml", dest = "/usr/share/metainfo/io.github.guirossibrum.SN12C.metainfo.xml", mode = "644" },
-    { source = "assets/icons/hicolor/16x16/apps/io.github.guirossibrum.SN12C.png", dest = "/usr/share/icons/hicolor/16x16/apps/io.github.guirossibrum.SN12C.png", mode = "644" },
-    { source = "assets/icons/hicolor/32x32/apps/io.github.guirossibrum.SN12C.png", dest = "/usr/share/icons/hicolor/32x32/apps/io.github.guirossibrum.SN12C.png", mode = "644" },
-    { source = "assets/icons/hicolor/64x64/apps/io.github.guirossibrum.SN12C.png", dest = "/usr/share/icons/hicolor/64x64/apps/io.github.guirossibrum.SN12C.png", mode = "644" },
-    { source = "assets/icons/hicolor/128x128/apps/io.github.guirossibrum.SN12C.png", dest = "/usr/share/icons/hicolor/128x128/apps/io.github.guirossibrum.SN12C.png", mode = "644" },
-    { source = "assets/icons/hicolor/256x256/apps/io.github.guirossibrum.SN12C.png", dest = "/usr/share/icons/hicolor/256x256/apps/io.github.guirossibrum.SN12C.png", mode = "644" },
-    { source = "assets/icons/hicolor/512x512/apps/io.github.guirossibrum.SN12C.png", dest = "/usr/share/icons/hicolor/512x512/apps/io.github.guirossibrum.SN12C.png", mode = "644" },
+    { source = "packaging/linux/com.gigarip.sn12c.desktop", dest = "/usr/share/applications/com.gigarip.sn12c.desktop", mode = "644" },
+    { source = "packaging/linux/com.gigarip.sn12c.metainfo.xml", dest = "/usr/share/metainfo/com.gigarip.sn12c.metainfo.xml", mode = "644" },
+    { source = "assets/icons/hicolor/16x16/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/16x16/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/32x32/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/32x32/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/64x64/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/64x64/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/128x128/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/128x128/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/256x256/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/256x256/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/512x512/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/512x512/apps/com.gigarip.sn12c.png", mode = "644" },
 ]
 
 [package.metadata.generate-rpm.requires]

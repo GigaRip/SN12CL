@@ -125,7 +125,7 @@ fixture displays position-for-position after every key, like the Swift test suit
 `README.md` holds the full instructions for users and for whoever builds the
 downloads. The key points for agents:
 
-- App ID `io.github.guirossibrum.SN12C`. It appears in the file names under
+- App ID `com.gigarip.sn12c`. It appears in the file names under
   `packaging/` and `assets/icons/`, in `Cargo.toml` package metadata, in the scripts,
   in the workflow, and in `with_app_id` in `src/main.rs`. Change it everywhere or
   nowhere.
