@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.gigarip.sn12c</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>SN-12C</name>
+  <summary>Recreation of the HP-12C financial calculator</summary>
+  <developer id="com.gigarip">
+    <name>Guilherme Rossi Brum</name>
+  </developer>
+  <description>
+    <p>
+      SN-12C recreates the HP-12C financial calculator, with its keyboard, display
+      and RPN stack. Its arithmetic follows the original firmware digit for digit,
+      checked against displays recorded from HP's own microcode.
+    </p>
+    <ul>
+      <li>Time value of money, amortization, NPV and IRR</li>
+      <li>Bonds, depreciation, dates and statistics</li>
+      <li>Keystroke programming with up to 99 lines</li>
+      <li>Continuous memory: the calculator wakes where you left it</li>
+    </ul>
+    <p>
+      A Linux port of SN-12C for macOS by GigaRip LLC.
+    </p>
+  </description>
+  <url type="homepage">https://sn12c.com</url>
+  <url type="vcs-browser">https://github.com/GigaRip/SN12CL</url>
+  <launchable type="desktop-id">com.gigarip.sn12c.desktop</launchable>
+  <provides>
+    <binary>sn12c</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+    <category>Calculator</category>
+  </categories>
+  <keywords>
+    <keyword>calculator</keyword>
+    <keyword>financial</keyword>
+    <keyword>RPN</keyword>
+  </keywords>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-19"/>
+  </releases>
+</component>

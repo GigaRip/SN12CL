@@ -1,0 +1,11 @@
+# Original macOS/SwiftUI source kept for reference only — never commit it.
+/SN12C/
+
+# Rust build artifacts
+/target
+
+# Linux downloads and Flatpak build trees
+/dist
+/.flatpak-build
+/.flatpak-repo
+/.flatpak-builder

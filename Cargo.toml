@@ -1,0 +1,69 @@
+[package]
+name = "sn12c"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Linux recreation of the HP-12C financial calculator (Rust port of SN12C)"
+homepage = "https://sn12c.com"
+repository = "https://github.com/GigaRip/SN12CL"
+authors = ["GigaRip LLC", "Guilherme Rossi Brum"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+eframe = "0.29"
+egui = "0.29"
+
+[profile.release]
+lto = true
+strip = true
+
+# Linux packages. Built by packaging/build-linux.sh; see README.md.
+# The window toolkit loads OpenGL, Wayland, X11 and xkbcommon at run time, so they
+# are named here: the automatic scan only sees what the binary links directly.
+
+[package.metadata.deb]
+name = "sn12c"
+maintainer = "Guilherme Rossi Brum"
+copyright = "2026, GigaRip LLC"
+section = "utils"
+priority = "optional"
+depends = "$auto, libgl1, libegl1, libxkbcommon0, libwayland-client0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2"
+extended-description = """\
+SN-12C recreates the HP-12C financial calculator, with its keyboard, display \
+and RPN stack. Its arithmetic follows the original firmware digit for digit."""
+assets = [
+    ["target/release/sn12c", "usr/bin/", "755"],
+    ["packaging/linux/com.gigarip.sn12c.desktop", "usr/share/applications/", "644"],
+    ["packaging/linux/com.gigarip.sn12c.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["assets/icons/hicolor/16x16/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
+    ["assets/icons/hicolor/32x32/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+    ["assets/icons/hicolor/64x64/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["assets/icons/hicolor/128x128/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+    ["assets/icons/hicolor/256x256/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["assets/icons/hicolor/512x512/apps/com.gigarip.sn12c.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "sn12c"
+license = "MIT OR Apache-2.0"
+summary = "Recreation of the HP-12C financial calculator"
+assets = [
+    { source = "target/release/sn12c", dest = "/usr/bin/sn12c", mode = "755" },
+    { source = "packaging/linux/com.gigarip.sn12c.desktop", dest = "/usr/share/applications/com.gigarip.sn12c.desktop", mode = "644" },
+    { source = "packaging/linux/com.gigarip.sn12c.metainfo.xml", dest = "/usr/share/metainfo/com.gigarip.sn12c.metainfo.xml", mode = "644" },
+    { source = "assets/icons/hicolor/16x16/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/16x16/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/32x32/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/32x32/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/64x64/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/64x64/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/128x128/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/128x128/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/256x256/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/256x256/apps/com.gigarip.sn12c.png", mode = "644" },
+    { source = "assets/icons/hicolor/512x512/apps/com.gigarip.sn12c.png", dest = "/usr/share/icons/hicolor/512x512/apps/com.gigarip.sn12c.png", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+"libGL.so.1()(64bit)" = "*"
+"libEGL.so.1()(64bit)" = "*"
+"libxkbcommon.so.0()(64bit)" = "*"
+"libwayland-client.so.0()(64bit)" = "*"
+"libwayland-egl.so.1()(64bit)" = "*"
+"libX11.so.6()(64bit)" = "*"
