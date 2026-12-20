@@ -5,6 +5,7 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Linux recreation of the HP-12C financial calculator (Rust port of SN12C)"
 homepage = "https://sn12c.com"
+repository = "https://github.com/GigaRip/SN12CL"
 authors = ["GigaRip LLC", "Guilherme Rossi Brum"]
 
 [dependencies]

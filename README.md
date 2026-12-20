@@ -69,7 +69,8 @@ Click anywhere to turn it face up again.
 
 `.github/workflows/linux-packages.yml` builds every format on each push to `main`
 and on demand (Actions → *Linux packages* → *Run workflow*). The files appear as
-the run's artifacts. To publish a release, push a version tag:
+the run's artifacts. To publish a release, push a version tag to this
+repository — GigaRip/SN12CL, where the workflow runs:
 
 ```bash
 git tag v0.1.0
@@ -78,7 +79,7 @@ git push origin v0.1.0
 
 The workflow then attaches all the files and `SHA256SUMS` to the GitHub release
 for that tag. The website's download links can point to them:
-`https://github.com/<owner>/<repo>/releases/latest/download/<file>`.
+`https://github.com/GigaRip/SN12CL/releases/latest/download/<file>`.
 
 The workflow assumes this crate is the repository root. If it's placed in a
 subfolder of another repository, add `working-directory:` to the `run` step and put

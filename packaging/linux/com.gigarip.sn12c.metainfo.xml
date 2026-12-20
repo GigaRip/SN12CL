@@ -25,6 +25,7 @@
     </p>
   </description>
   <url type="homepage">https://sn12c.com</url>
+  <url type="vcs-browser">https://github.com/GigaRip/SN12CL</url>
   <launchable type="desktop-id">com.gigarip.sn12c.desktop</launchable>
   <provides>
     <binary>sn12c</binary>
